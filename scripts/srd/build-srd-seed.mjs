@@ -1,6 +1,6 @@
 // Builds seed SQL for the game-data tables (migrations/0003_game_data_tables.sql) from the
 // 2024 SRD ("5.5e") JSON in 5e-bits/5e-srd-api (packages/5e-database/src/2024/en), plus
-// extra-monsters.json beside this script.
+// extra-monsters.json beside this script. repairs.mjs puts right what the source has wrong.
 //
 //   git clone https://github.com/5e-bits/5e-srd-api <dir>
 //   git -C <dir> checkout <PINNED_COMMIT>
@@ -18,6 +18,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mergeMonsters } from './merge-monsters.mjs';
+import { repairSpells } from './repairs.mjs';
 
 const PINNED_COMMIT = '05c109ea1f6b5445960b645ded48ad9c6a8df7b0';
 const DATA_SUBDIR = 'packages/5e-database/src/2024/en';
@@ -157,7 +158,7 @@ const classes = load('Classes');
 const levels = load('Levels');
 const features = load('Features');
 const subclasses = load('Subclasses');
-const spells = load('Spells');
+const spells = repairSpells(load('Spells'));
 const feats = load('Feats');
 const species = load('Species');
 const subspecies = load('Subspecies');

@@ -4,7 +4,8 @@
 //   * PRAGMA foreign_key_check finds nothing,
 //   * running all seeds a second time changes no row (idempotent),
 //   * the made-up items are all still there, and only the columns that 0003 added have changed,
-//   * the class table columns that build-srd-seed.mjs corrects have the SRD's values.
+//   * the class table columns that build-srd-seed.mjs corrects have the SRD's values,
+//   * no row has a fault that repairs.mjs puts right: one rule for each kind.
 // Prints the row count of each seeded table. Exits non-zero on any failure.
 //
 //   node scripts/srd/check-srd-seed.mjs
@@ -114,6 +115,19 @@ for (const [slug, key, expected] of CLASS_COLUMNS) {
     .map((r) => r.columnValue)
     .join(' ');
   if (actual !== expected) failures.push(`${slug} ${key}: ${actual}, the SRD has ${expected}`);
+}
+
+const SPELL_RULES = [
+  ['has no component', (s) => !s.spellVerbal && !s.spellSomatic && s.spellMaterial === null],
+  [
+    'has another field in its range',
+    (s) => /:|Component|Duration|Concentration|Casting/.test(s.spellRange),
+  ],
+];
+for (const spell of db.prepare('SELECT * FROM Spell ORDER BY spellSlug').all()) {
+  for (const [fault, broken] of SPELL_RULES) {
+    if (broken(spell)) failures.push(`${spell.spellSlug} ${fault}`);
+  }
 }
 
 for (const t of tables.filter((t) => first[t].length)) {
