@@ -117,6 +117,79 @@ for (const [slug, key, expected] of CLASS_COLUMNS) {
   if (actual !== expected) failures.push(`${slug} ${key}: ${actual}, the SRD has ${expected}`);
 }
 
+// The tables that were cut, by the first column of their rows.
+const TABLE_ROWS = {
+  augury: ['Omen', 'Weal', 'Woe', 'Weal and woe', 'Indifference'],
+  confusion: ['1d10', '1', '2-6', '7-8', '9-10'],
+  'control-water': [],
+  'control-weather': [
+    'Precipitation Stage',
+    '1',
+    '2',
+    '3',
+    '4',
+    '5',
+    'Temperature Stage',
+    '1',
+    '2',
+    '3',
+    '4',
+    '5',
+    '6',
+    'Wind Stage',
+    '1',
+    '2',
+    '3',
+    '4',
+    '5',
+  ],
+  creation: [
+    'Materials Material',
+    'Vegetable matter',
+    'Stone or crystal',
+    'Precious metals',
+    'Gems',
+    'Adamantine or mithral',
+  ],
+  'divine-word': ['Divine Word Effects', '0-20', '21-30', '31-40', '41-50'],
+  'prismatic-spray': ['Prismatic Rays 1d8', '1', '2', '3', '4', '5', '6', '7', '8'],
+  'prismatic-wall': ['Prismatic Layers Order', '1', '2', '3', '4', '5', '6', '7'],
+  scrying: [
+    'Your Knowledge of the Target Is ...',
+    'Secondhand (heard of the target)',
+    'Firsthand (met the target)',
+    'Extensive (know the target well)',
+    "You Have the Target's ...",
+    'Picture or other likeness',
+    'Garment or other possession',
+    'Body part, lock of hair, or bit of nail',
+  ],
+};
+const firstColumn = (text) =>
+  text
+    .split('\n')
+    .filter((line) => line.includes(' | '))
+    .map((line) => line.slice(0, line.indexOf(' | ')));
+// '7-8' after '2-6' follows on; '9' after '7' does not.
+const hasGap = (cells) =>
+  cells.some((cell, i) => {
+    const here = /^(\d+)(?:-\d+)?$/.exec(cell);
+    const before = /^(?:\d+-)?(\d+)$/.exec(cells[i - 1] ?? '');
+    return (
+      Boolean(here && before) && Number(here[1]) > 1 && Number(here[1]) !== Number(before[1]) + 1
+    );
+  });
+// Descriptions that end without a full stop and are not a table.
+const OPEN_ENDS = new Set([
+  'greater-restoration', // a bulleted list
+  'guards-and-wards', // a bulleted list
+  'telekinesis', // cut in the source, and the SRD text at hand is cut at the same place
+]);
+const breaksOff = (s) => {
+  const last = s.spellDescription.trimEnd().split('\n').at(-1);
+  return !last.endsWith('.') && !last.includes(' | ') && !OPEN_ENDS.has(s.spellSlug);
+};
+
 const SPELL_RULES = [
   ['has no component', (s) => !s.spellVerbal && !s.spellSomatic && s.spellMaterial === null],
   [
@@ -146,6 +219,14 @@ const SPELL_RULES = [
     'names a price in its material and has no cost',
     (s) => /worth.*GP/.test(s.spellMaterial) && s.spellMaterialCostGp === null,
   ],
+  [
+    'has a table with rows missing or rows of another spell',
+    (s) =>
+      Object.hasOwn(TABLE_ROWS, s.spellSlug) &&
+      firstColumn(s.spellDescription).join('\n') !== TABLE_ROWS[s.spellSlug].join('\n'),
+  ],
+  ['has a gap in a numbered table', (s) => hasGap(firstColumn(s.spellDescription))],
+  ['has a description that breaks off', breaksOff],
   [
     'has its upgrade text in the description',
     (s) => /(?:Using a Higher-Level Spell Slot|Cantrip Upgrade)\./.test(s.spellDescription),
