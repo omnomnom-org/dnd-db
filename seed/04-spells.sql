@@ -396,20 +396,23 @@ INSERT INTO SpellClass (spellID, classID) VALUES ((SELECT spellID FROM Spell WHE
 INSERT INTO Spell (spellName, spellSlug, spellLevel, schoolID, spellCastingTime, spellIsRitual, spellRange, spellVerbal, spellSomatic, spellMaterial, spellMaterialCostGp, spellMaterialConsumed, spellDuration, spellConcentration, spellDescription, spellHigherLevel, sourceID) VALUES ('Control Weather', 'control-weather', 8, (SELECT schoolID FROM MagicSchool WHERE schoolName = 'Transmutation'), '10 minutes', 0, 'Self', 1, 1, 'burning incense', NULL, 0, 'up to 8 hours', 1, 'You take control of the weather within 5 miles of you for the duration. You must be outdoors to cast this spell, and it ends early if you go indoors.
   When you cast the spell, you change the current weather conditions, which are determined by the GM. You can change precipitation, temperature, and wind. It takes 1d4 × 10 minutes for the new conditions to take effect. Once they do so, you can change the conditions again. When the spell ends, the weather gradually returns to normal.
   When you change the weather conditions, find a current condition on the following tables and change its stage by one, up or down. When changing the wind, you can change its direction.
-Precipitation Stage | Condition
+Precipitation
+Stage | Condition
 1 | Clear
 2 | Light clouds
 3 | Overcast or ground fog
 4 | Rain, hail, or snow
 5 | Torrential rain, driving hail, or blizzard
-Temperature Stage | Condition
+Temperature
+Stage | Condition
 1 | Heat wave
 2 | Hot
 3 | Warm
 4 | Cool
 5 | Cold
 6 | Freezing
-Wind Stage | Condition
+Wind
+Stage | Condition
 1 | Calm
 2 | Moderate wind
 3 | Strong wind
@@ -441,7 +444,8 @@ INSERT INTO SpellClass (spellID, classID) VALUES ((SELECT spellID FROM Spell WHE
 INSERT INTO SpellClass (spellID, classID) VALUES ((SELECT spellID FROM Spell WHERE spellSlug = 'create-undead'), (SELECT classID FROM Class WHERE classSlug = 'wizard'));
 INSERT INTO Spell (spellName, spellSlug, spellLevel, schoolID, spellCastingTime, spellIsRitual, spellRange, spellVerbal, spellSomatic, spellMaterial, spellMaterialCostGp, spellMaterialConsumed, spellDuration, spellConcentration, spellDescription, spellHigherLevel, sourceID) VALUES ('Creation', 'creation', 5, (SELECT schoolID FROM MagicSchool WHERE schoolName = 'Illusion'), '1 minute', 0, '30 feet', 1, 1, 'a paintbrush', NULL, 0, 'Special', 0, 'You pull wisps of shadow material from the Shadowfell to create an object within range. It is either an object of vegetable matter (soft goods, rope, wood, and the like) or mineral matter (stone, crystal, metal, and the like). The object must be no larger than a 5-foot Cube, and the object must be of a form and material that you have seen.
   The spell''s duration depends on the object''s material, as shown in the Materials table. If the object is composed of multiple materials, use the shortest duration. Using any object created by this spell as another spell''s Material component causes the other spell to fail.
-Materials Material | Duration
+Materials
+Material | Duration
 Vegetable matter | 24 hours
 Stone or crystal | 12 hours
 Precious metals | 1 hour
@@ -1531,7 +1535,8 @@ INSERT INTO SpellClass (spellID, classID) VALUES ((SELECT spellID FROM Spell WHE
 INSERT INTO SpellClass (spellID, classID) VALUES ((SELECT spellID FROM Spell WHERE spellSlug = 'prestidigitation'), (SELECT classID FROM Class WHERE classSlug = 'warlock'));
 INSERT INTO SpellClass (spellID, classID) VALUES ((SELECT spellID FROM Spell WHERE spellSlug = 'prestidigitation'), (SELECT classID FROM Class WHERE classSlug = 'wizard'));
 INSERT INTO Spell (spellName, spellSlug, spellLevel, schoolID, spellCastingTime, spellIsRitual, spellRange, spellVerbal, spellSomatic, spellMaterial, spellMaterialCostGp, spellMaterialConsumed, spellDuration, spellConcentration, spellDescription, spellHigherLevel, sourceID) VALUES ('Prismatic Spray', 'prismatic-spray', 7, (SELECT schoolID FROM MagicSchool WHERE schoolName = 'Evocation'), 'Action', 0, 'Self', 1, 1, NULL, NULL, 0, 'Instantaneous', 0, 'Eight rays of light flash from you in a 60-foot Cone. Each creature in the Cone makes a Dexterity saving throw. For each target, roll 1d8 to determine which color ray affects it, consulting the Prismatic Rays table.
-Prismatic Rays 1d8 | Ray
+Prismatic Rays
+1d8 | Ray
 1 | Red. Failed Save: 12d6 Fire damage. Successful Save: Half as much damage.
 2 | Orange. Failed Save: 12d6 Acid damage. Successful Save: Half as much damage.
 3 | Yellow. Failed Save: 12d6 Lightning damage. Successful Save: Half as much damage.
@@ -1548,7 +1553,8 @@ INSERT INTO Spell (spellName, spellSlug, spellLevel, schoolID, spellCastingTime,
   The wall sheds Bright Light within 100 feet and Dim Light for an additional 100 feet. You and creatures you designate when you cast the spell can pass through and be near the wall without harm. If another creature that can see the wall moves within 20 feet of it or starts its turn there, the creature must succeed on a Constitution saving throw or have the Blinded condition for 1 minute.
   The wall consists of seven layers, each with a different color. When a creature reaches into or passes through the wall, it does so one layer at a time through all the layers. Each layer forces the creature to make a Dexterity saving throw or be affected by that layer''s properties as described in the Prismatic Layers table.
   The wall, which has AC 10, can be destroyed one layer at a time, in order from red to violet, by means specific to each layer. If a layer is destroyed, it is gone for the duration. Antimagic Field has no effect on the wall, and Dispel Magic can affect only the violet layer.
-Prismatic Layers Order | Effects
+Prismatic Layers
+Order | Effects
 1 | Red. Failed Save: 12d6 Fire damage. Successful Save: Half as much damage. Additional Effects: Nonmagical ranged attacks can''t pass through this layer, which is destroyed if it takes at least 25 Cold damage.
 2 | Orange. Failed Save: 12d6 Acid damage. Successful Save: Half as much damage. Additional Effects: Magical ranged attacks can''t pass through this layer, which is destroyed by a strong wind (such as the one created by Gust of Wind).
 3 | Yellow. Failed Save: 12d6 Lightning damage. Successful Save: Half as much damage. Additional Effects: The layer is destroyed if it takes at least 60 Force damage.
