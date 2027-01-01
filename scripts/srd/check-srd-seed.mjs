@@ -2,7 +2,8 @@
 // (node:sqlite, the same engine family as D1), with a few made-up Item rows, and checks that:
 //   * every statement runs, with foreign keys enforced,
 //   * PRAGMA foreign_key_check finds nothing,
-//   * running all seeds a second time changes no table's row count (idempotent),
+//   * running all seeds a second time changes no row (idempotent),
+//   * the made-up items are all still there, and only the columns that 0003 added have changed,
 //   * the class table columns that build-srd-seed.mjs corrects have the SRD's values.
 // Prints the row count of each seeded table. Exits non-zero on any failure.
 //
@@ -30,15 +31,42 @@ for (const file of sqlFiles(migrationDir)) {
 // up by itself (see 0001), so each row brings its own.
 db.exec(`INSERT INTO Item (itemID, itemName, itemDescriptionSource) VALUES
   (1, 'Bag of Holding', 'SRD 5.2.1, CC-BY-4.0'), (2, 'Ammunition', NULL),
-  (3, 'Staff of the Magi', NULL)`);
+  (3, 'Staff of the Magi', NULL), (4, 'Made up for this check', 'nobody')`);
+// The columns of Item that 07 may fill: those that 0003 added.
+const BACKFILLED = new Set([
+  'itemSlug',
+  'rarityID',
+  'categoryID',
+  'sourceID',
+  'sourcePage',
+  'itemRequiresAttunement',
+  'itemHeader',
+  'itemBaseRequirement',
+]);
+const itemColumns = db
+  .prepare('PRAGMA table_info(Item)')
+  .all()
+  .map((c) => c.name)
+  .filter((name) => !BACKFILLED.has(name));
+const ownItems = () =>
+  JSON.stringify(db.prepare(`SELECT ${itemColumns.join(', ')} FROM Item ORDER BY itemID`).all());
+const itemsBefore = ownItems();
 
 const tables = db
   .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
   .all()
   .map((r) => r.name);
-const counts = () =>
+// Each table's rows, in an order that does not depend on how they were written.
+const contents = () =>
   Object.fromEntries(
-    tables.map((t) => [t, db.prepare(`SELECT count(*) AS n FROM "${t}"`).get().n]),
+    tables.map((t) => [
+      t,
+      db
+        .prepare(`SELECT * FROM "${t}"`)
+        .all()
+        .map((row) => JSON.stringify(row))
+        .sort(),
+    ]),
   );
 
 const failures = [];
@@ -53,14 +81,23 @@ const runSeeds = () => {
 };
 
 runSeeds();
-const first = counts();
+const first = contents();
 runSeeds();
-const second = counts();
+const second = contents();
 
 const fk = db.prepare('PRAGMA foreign_key_check').all();
 if (fk.length) failures.push(`foreign_key_check: ${JSON.stringify(fk.slice(0, 5))}`);
 for (const t of tables) {
-  if (first[t] !== second[t]) failures.push(`${t}: ${first[t]} rows, then ${second[t]} on re-run`);
+  const before = new Set(first[t]);
+  const changed = second[t].filter((row) => !before.has(row)).length;
+  if (first[t].length !== second[t].length || changed) {
+    failures.push(
+      `${t}: ${first[t].length} rows, then ${second[t].length} on re-run, ${changed} of them not the same`,
+    );
+  }
+}
+if (ownItems() !== itemsBefore) {
+  failures.push('Item: a seed removed or added an item, or changed a column that 0003 did not add');
 }
 
 // Levels 1 to 20 as printed in the SRD 5.2.1: Druid Features (p. 41), Wizard Features (p. 77).
@@ -79,7 +116,9 @@ for (const [slug, key, expected] of CLASS_COLUMNS) {
   if (actual !== expected) failures.push(`${slug} ${key}: ${actual}, the SRD has ${expected}`);
 }
 
-for (const t of tables.filter((t) => first[t])) console.log(`${t.padEnd(24)} ${first[t]}`);
+for (const t of tables.filter((t) => first[t].length)) {
+  console.log(`${t.padEnd(24)} ${first[t].length}`);
+}
 if (failures.length) {
   for (const f of failures) console.error(`FAIL ${f}`);
   process.exit(1);

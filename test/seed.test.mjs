@@ -53,6 +53,8 @@ test('refuses a source at another commit, and writes nothing', () => {
     const run = generate(dir, out);
     assert.equal(run.status, 1);
     assert.match(run.stderr, /error: data is at [0-9a-f]{40}, the script was checked against/);
+    // It stopped there, and did not go on until it missed a file.
+    assert.doesNotMatch(run.stderr, /ENOENT/);
     assert.equal(existsSync(out), false);
   });
 });
@@ -62,5 +64,6 @@ test('refuses a source that is not a git checkout', () => {
     const run = generate(dir, join(dir, 'out'));
     assert.equal(run.status, 1);
     assert.match(run.stderr, /error: data is at unknown/);
+    assert.doesNotMatch(run.stderr, /ENOENT/);
   });
 });
