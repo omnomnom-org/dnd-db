@@ -43,3 +43,9 @@ test('moves the cantrip upgrade the same way', () => {
   const [fixed] = repairSpells([spell({ description })]);
   assert.equal(fixed.higher_level, 'The damage increases.');
 });
+
+test('takes Concentration out of the duration', () => {
+  const [fixed] = repairSpells([spell({ duration: 'Concentration up to 10 minutes' })]);
+  assert.equal(fixed.duration, 'up to 10 minutes');
+  assert.equal(fixed.concentration, true);
+});

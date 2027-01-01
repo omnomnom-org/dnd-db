@@ -11,6 +11,12 @@ function splitRange(spell) {
   return { ...spell, range: parts[1], components: parts[2].split(', ') };
 }
 
+// The SRD prints 'Concentration, up to 1 minute'; the source says that with two fields.
+function splitDuration(spell) {
+  const parts = /^Concentration,? (up to .+)$/i.exec(spell.duration);
+  return parts ? { ...spell, duration: parts[1], concentration: true } : spell;
+}
+
 const asText = (value) => (Array.isArray(value) ? value.join('\n') : (value ?? ''));
 
 // What a higher spell slot or character level adds has a field of its own.
@@ -29,5 +35,5 @@ function splitUpgrade(spell) {
 }
 
 export function repairSpells(source) {
-  return source.map((s) => splitUpgrade(splitRange(s)));
+  return source.map((s) => splitUpgrade(splitDuration(splitRange(s))));
 }

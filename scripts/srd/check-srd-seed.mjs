@@ -124,6 +124,14 @@ const SPELL_RULES = [
     (s) => /:|Component|Duration|Concentration|Casting/.test(s.spellRange),
   ],
   [
+    'has another field in its duration',
+    (s) => /Concentration|Component|Range|Casting/.test(s.spellDuration),
+  ],
+  [
+    'has another field in its casting time',
+    (s) => /Range:|Duration:|Components?:|Concentration/.test(s.spellCastingTime),
+  ],
+  [
     'has its upgrade text in the description',
     (s) => /(?:Using a Higher-Level Spell Slot|Cantrip Upgrade)\./.test(s.spellDescription),
   ],
