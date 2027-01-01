@@ -123,6 +123,10 @@ const SPELL_RULES = [
     'has another field in its range',
     (s) => /:|Component|Duration|Concentration|Casting/.test(s.spellRange),
   ],
+  [
+    'has its higher-slot text in the description',
+    (s) => /Using a Higher-Level Spell Slot\./.test(s.spellDescription),
+  ],
 ];
 for (const spell of db.prepare('SELECT * FROM Spell ORDER BY spellSlug').all()) {
   for (const [fault, broken] of SPELL_RULES) {

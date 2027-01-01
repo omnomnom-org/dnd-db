@@ -25,3 +25,15 @@ test('stops at a range it cannot split', () => {
     /cannot split the range/,
   );
 });
+
+test('moves the higher-slot text into its own field', () => {
+  const description = 'It heals.  Using a Higher-Level Spell Slot. The healing increases.';
+  const [fixed] = repairSpells([spell({ description })]);
+  assert.equal(fixed.description, 'It heals.');
+  assert.equal(fixed.higher_level, 'The healing increases.');
+});
+
+test('stops at upgrade text in both fields', () => {
+  const both = { description: 'Using a Higher-Level Spell Slot. More.', higher_level: 'More.' };
+  assert.throws(() => repairSpells([spell(both)]), /in the description and in higher_level/);
+});

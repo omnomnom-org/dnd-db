@@ -11,6 +11,23 @@ function splitRange(spell) {
   return { ...spell, range: parts[1], components: parts[2].split(', ') };
 }
 
+const asText = (value) => (Array.isArray(value) ? value.join('\n') : (value ?? ''));
+
+// What a higher spell slot or character level adds has a field of its own.
+function splitUpgrade(spell) {
+  const whole = asText(spell.description);
+  const heading = /Using a Higher-Level Spell Slot\.\s*/.exec(whole);
+  if (!heading) return spell;
+  if (spell.higher_level?.length) {
+    throw new Error(`${spell.index}: upgrade text in the description and in higher_level`);
+  }
+  return {
+    ...spell,
+    description: whole.slice(0, heading.index).trimEnd(),
+    higher_level: whole.slice(heading.index + heading[0].length).trim(),
+  };
+}
+
 export function repairSpells(source) {
-  return source.map((s) => splitRange(s));
+  return source.map((s) => splitUpgrade(splitRange(s)));
 }
