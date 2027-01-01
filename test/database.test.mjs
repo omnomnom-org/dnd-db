@@ -122,7 +122,9 @@ test('a release.sql in place of the seeds', () => {
     const file = join(copy, 'dist/release.sql');
     const run = check(copy, '--release', file);
     assert.equal(run.status, 0, run.stderr);
-    assert.match(run.stdout, /9667 rows/);
+    // Every row that rows.json counts, and the one that says which release this is.
+    const counts = Object.values(JSON.parse(readFileSync(join(copy, 'tools/rows.json'), 'utf8')));
+    assert.match(run.stdout, new RegExp(` ${counts.reduce((sum, n) => sum + n, 1)} rows`));
 
     appendFileSync(file, 'DELETE FROM Poison;\n');
     assert.match(check(copy, '--release', file).stderr, /FAIL Poison: 0 rows, rows\.json says 14/);
