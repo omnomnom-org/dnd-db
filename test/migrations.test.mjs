@@ -2,7 +2,7 @@
 // changed one would not run again. Make a new, numbered migration instead.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 // As they were in omnomnom-org/dnd-db-rest at e5f2cd5, where the live database got them from.
@@ -18,3 +18,10 @@ for (const [name, sha256] of Object.entries(APPLIED)) {
     assert.equal(createHash('sha256').update(bytes).digest('hex'), sha256);
   });
 }
+
+// wrangler runs what it has not run yet in the order of the names: a second 0003 or a new 0000 would run on a database
+// that already has its rows in one order, and on an empty one in another.
+test('the migrations are numbered one after the other, one file for each number', () => {
+  const names = readdirSync(new URL('../migrations', import.meta.url)).sort();
+  names.forEach((name, i) => assert.match(name, new RegExp(`^${String(i + 1).padStart(4, '0')}_\\w+\\.sql$`)));
+});
