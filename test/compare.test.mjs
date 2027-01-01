@@ -114,3 +114,63 @@ test('the number of the next release', () => {
   assert.equal(nextVersion('v1.2.3', 'major'), 'v2.0.0');
   assert.throws(() => nextVersion('1.2', 'patch'));
 });
+
+// A table built again, as a migration does for a change SQLite has no ALTER for.
+function rebuilt(table, edit) {
+  const db = seededDb();
+  db.exec('PRAGMA foreign_keys = OFF');
+  const { sql } = db.prepare("SELECT sql FROM sqlite_master WHERE name = ?").get(table);
+  const next = edit(sql);
+  assert.notEqual(next, sql);
+  db.exec(`${next.replace(`CREATE TABLE ${table}`, 'CREATE TABLE Rebuilt')};
+    INSERT INTO Rebuilt SELECT * FROM ${table};
+    DROP TABLE ${table};
+    ALTER TABLE Rebuilt RENAME TO ${table};`);
+  return { db, diff: compareDatabases(base, db) };
+}
+
+test('a changed rule of a table is a minor release, told with what it was and is', () => {
+  const edits = {
+    'a CHECK': (sql) => sql.replace('BETWEEN 1 AND 100', 'BETWEEN 1 AND 200'),
+    'ON DELETE': (sql) => sql.replace('REFERENCES Source(sourceID)', 'REFERENCES Source(sourceID) ON DELETE CASCADE'),
+    'a DEFAULT': (sql) => sql.replace('trinketText TEXT NOT NULL', "trinketText TEXT NOT NULL DEFAULT ''"),
+    COLLATE: (sql) => sql.replace('trinketText TEXT NOT NULL', 'trinketText TEXT NOT NULL COLLATE NOCASE'),
+    'UNIQUE on a column': (sql) => sql.replace('trinketText TEXT NOT NULL', 'trinketText TEXT NOT NULL UNIQUE'),
+    'UNIQUE on the table': (sql) => sql.replace(/\n\)$/, ',\n  UNIQUE (trinketText, sourceID)\n)'),
+  };
+  for (const [what, edit] of Object.entries(edits)) {
+    const result = rebuilt('Trinket', edit);
+    assert.equal(levelOf(result.diff), 'minor', what);
+    assert.match(shown(result), /## Tables and columns\n\n- rules of Trinket[^\n]*:\n  - was [^\n]+\n    now [^\n]+/, what);
+  }
+  const text = shown(rebuilt('Trinket', edits['a CHECK']));
+  assert.match(text, /- rules of Trinket\.trinketRoll:\n  - was `[^`]*BETWEEN 1 AND 100\)`\n    now `[^`]*BETWEEN 1 AND 200\)`/);
+});
+
+test('an index that rules something else is a minor release, a plain one that only finds rows is not', () => {
+  const unique = changed('CREATE UNIQUE INDEX TrinketText ON Trinket (trinketText)');
+  assert.equal(levelOf(unique.diff), 'minor');
+  assert.match(shown(unique), /- rules of index TrinketText:\n  - was \(none\)\n    now `CREATE UNIQUE INDEX/);
+  const db = seededDb();
+  db.exec('CREATE INDEX SpellByRange ON Spell (spellRange)');
+  const other = seededDb();
+  other.exec('CREATE INDEX SpellByRange ON Spell (spellRange COLLATE NOCASE)');
+  const diff = compareDatabases(db, other);
+  assert.equal(levelOf(diff), 'minor');
+  assert.deepEqual(diff.rulesChanged.map((r) => r.what), ['index SpellByRange']);
+});
+
+test('a CREATE statement that is only laid out differently is no change', () => {
+  const result = rebuilt('Trinket', (sql) =>
+    sql.replace('trinketText TEXT NOT NULL', '"trinketText"   text /* a comment, with a comma */ not null -- another\n'),
+  );
+  assert.deepEqual([result.diff.rulesChanged, levelOf(result.diff)], [[], null]);
+  const a = seededDb();
+  a.exec('CREATE INDEX SpellByRange ON Spell (spellRange)');
+  const b = seededDb();
+  b.exec('CREATE  INDEX SpellByRange ON "Spell" ( spellRange ) -- by range\n');
+  assert.equal(levelOf(compareDatabases(a, b)), null);
+  // A column that comes or goes changes the statement, not the rules of the others.
+  assert.deepEqual(changed('ALTER TABLE Trinket ADD COLUMN trinketMood TEXT').diff.rulesChanged, []);
+  assert.deepEqual(changed('ALTER TABLE Spell DROP COLUMN spellHigherLevel').diff.rulesChanged, []);
+});

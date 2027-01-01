@@ -43,7 +43,7 @@ stopped.
 | Since the last release | Number |
 | --- | --- |
 | A table or column is dropped or changes its type | major (`v2.0.0`) |
-| A table, column or row is added, or a row removed or renamed | minor (`v1.1.0`) |
+| A table, column or row is added, or a row removed or renamed, or a rule of a table or index changes | minor (`v1.1.0`) |
 | Only values or files are different | patch (`v1.0.1`) |
 
 The tool cannot see that a value now **means** something else. Give such a pull request the label `breaking`: the release is then major.
@@ -53,7 +53,8 @@ The tool cannot see that a value now **means** something else. Give such a pull 
 It starts with how many rows changed, were added and were removed. Then, where there are any:
 
 - **Links that were lost:** rows that pointed to another row and now point to nothing. This is almost always a mistake.
-- **Tables and columns:** what is new, gone or of another type.
+- **Tables and columns:** what is new, gone or of another type, and each changed rule (`CHECK`, `ON DELETE`, `DEFAULT`,
+  `UNIQUE`, `COLLATE` and the like), as it was and as it is.
 - One line for each table with differences, and then its rows **Added**, **Removed** and **Changed**. Rows are called by their names,
   not by numbers. Of a long text only the places that changed are shown, as `was` and `now`. Of a very long list only the first 500.
 

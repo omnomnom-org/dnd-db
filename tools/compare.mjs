@@ -70,6 +70,87 @@ export function openSide(path) {
 
 const NAME_COLUMN = /Name$|^(?:ruleTerm|bandLabel|crLabel)$/;
 
+// The words of a CREATE statement, each as [what is compared, what a person reads]. Comments and spacing are left out, the
+// case of a bare word counts for nothing, and a name says the same with and without quotes around it.
+function words(sql, names) {
+  const parts = sql.matchAll(
+    /(\s+|--[^\n]*|\/\*[\s\S]*?\*\/)|'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|[\w$\u0080-\uffff]+|<>|<=|>=|==|!=|\|\||<<|>>|->>|->|./g,
+  );
+  const found = [];
+  let space = false;
+  for (const [text, gap] of parts) {
+    if (gap) {
+      space = true;
+      continue;
+    }
+    const inner = /^["`[]/.test(text) ? text.slice(1, -1).toLowerCase() : null;
+    let same = text.toLowerCase();
+    if (inner !== null) same = names.has(inner) ? inner : text;
+    else if (text.startsWith("'")) same = text;
+    found.push([same, text, space && found.length > 0]);
+    space = false;
+  }
+  return found;
+}
+
+const definition = (list) => ({
+  same: list.map(([same]) => same).join(' '),
+  shown: list.map(([, text, space], i) => `${space && i ? ' ' : ''}${text}`).join(''),
+});
+
+// The rules of a table as its CREATE statement has them: one definition for each column, one for each rule of the table
+// as a whole, and what follows the closing bracket.
+function tableRules(sql, names) {
+  const list = words(sql, names);
+  const open = list.findIndex(([same]) => same === '(');
+  const parts = [[]];
+  let depth = 1;
+  let end = open + 1;
+  for (; end < list.length; end++) {
+    const [same] = list[end];
+    if (same === '(') depth++;
+    if (same === ')' && --depth === 0) break;
+    if (same === ',' && depth === 1) parts.push([]);
+    else parts.at(-1).push(list[end]);
+  }
+  const ofTable = (part) => /^(?:constraint|primary|unique|check|foreign)$/i.test(part[0][1]);
+  return {
+    columns: new Map(
+      parts
+        .filter((p) => !ofTable(p))
+        .map((p) => [p[0][0], { name: p[0][1].replace(/^["`[]|["`\]]$/g, ''), ...definition(p) }]),
+    ),
+    constraints: parts.filter(ofTable).map(definition),
+    options: definition(list.slice(end + 1)),
+  };
+}
+
+// What the two CREATE statements of a table rule differently: [{ what, before, after }], null for nothing.
+function rulesChanged(name, a, b) {
+  const found = [];
+  for (const [column, now] of b.columns) {
+    const was = a.columns.get(column);
+    if (was && was.same !== now.same) found.push({ what: `${name}.${now.name}`, before: was.shown, after: now.shown });
+  }
+  // The rules of the whole table have no order.
+  const only = (from, not) => {
+    const left = not.map((d) => d.same);
+    const rest = from.filter((d) => {
+      const at = left.indexOf(d.same);
+      if (at >= 0) left.splice(at, 1);
+      return at < 0;
+    });
+    return rest.map((d) => d.shown).join(', ') || null;
+  };
+  const before = only(a.constraints, b.constraints);
+  const after = only(b.constraints, a.constraints);
+  if (before || after) found.push({ what: `${name}, the table as a whole`, before, after });
+  if (a.options.same !== b.options.same) {
+    found.push({ what: `${name}, the table options`, before: a.options.shown || null, after: b.options.shown || null });
+  }
+  return found;
+}
+
 /**
  * Every table of `db` that keys.json gives to a release, with its columns, and its rows in their natural form:
  * { id, values, shown, label } where `values` is what is compared and `shown` what a person reads.
@@ -84,7 +165,14 @@ export function snapshot(db, keys, { old = false } = {}) {
     )
     .all();
   const meta = {};
+  // The names of tables and columns, to tell a quoted name from a text in double quotes.
+  const names = new Set();
   for (const { type, name } of objects) {
+    names.add(name.toLowerCase());
+    if (type !== 'table' && type !== 'view') continue;
+    for (const c of db.prepare(`PRAGMA table_info("${name}")`).all()) names.add(c.name.toLowerCase());
+  }
+  for (const { type, name, sql } of objects) {
     if (type !== 'table' && type !== 'view') continue;
     const isKnown = known.has(name);
     if (type === 'table' && !isKnown && !old) throw new Error(`table ${name} is not in tools/keys.json`);
@@ -107,7 +195,7 @@ export function snapshot(db, keys, { old = false } = {}) {
     if (!key.length || !key.every((k) => columns.some((c) => c.name === k))) {
       key = columns.map((c) => c.name).filter((c) => c !== surrogate);
     }
-    meta[name] = { type, data, columns, fks, key, surrogate, rows: null, by: new Map() };
+    meta[name] = { type, sql, data, columns, fks, key, surrogate, rows: null, by: new Map() };
   }
 
   const rowsOf = (t) => (meta[t].rows ??= db.prepare(`SELECT * FROM "${t}"`).all());
@@ -169,6 +257,7 @@ export function snapshot(db, keys, { old = false } = {}) {
       columns: Object.fromEntries(
         m.columns.map((c) => [c.name, `${c.type}${c.notnull ? ' NOT NULL' : ''}${c.pk ? ' PRIMARY KEY' : ''}`]),
       ),
+      rules: m.type === 'table' ? tableRules(m.sql, names) : null,
     };
     if (!m.data) continue;
     const columns = m.columns.map((c) => c.name).filter((c) => c !== m.surrogate);
@@ -184,7 +273,9 @@ export function snapshot(db, keys, { old = false } = {}) {
     };
   }
   const other = Object.fromEntries(
-    objects.filter((o) => o.type !== 'table' && o.sql).map((o) => [`${o.type} ${o.name}`, o.sql]),
+    objects
+      .filter((o) => o.type !== 'table' && o.sql)
+      .map((o) => [`${o.type} ${o.name}`, { type: o.type, ...definition(words(o.sql, names)) }]),
   );
   return { tables, schema, other };
 }
@@ -257,6 +348,7 @@ export function compare(from, to) {
     columnsAdded: [],
     columnsRemoved: [],
     columnsChanged: [],
+    rulesChanged: [],
     otherChanged: [],
     tables: {},
     lost: [],
@@ -280,6 +372,7 @@ export function compare(from, to) {
       for (const c of Object.keys(a.columns)) {
         if (!(c in b.columns)) diff.columnsRemoved.push({ table: name, column: c });
       }
+      if (a.rules && b.rules) diff.rulesChanged.push(...rulesChanged(name, a.rules, b.rules));
     }
     const left = from.tables[name];
     const right = to.tables[name];
@@ -303,10 +396,16 @@ export function compare(from, to) {
       }
     }
   }
-  for (const name of new Set([...Object.keys(from.other), ...Object.keys(to.other)])) {
-    if (from.other[name] !== to.other[name]) diff.otherChanged.push(name);
+  for (const name of [...new Set([...Object.keys(from.other), ...Object.keys(to.other)])].sort()) {
+    const a = from.other[name];
+    const b = to.other[name];
+    if (a?.same === b?.same) continue;
+    // A changed index rules something else, and so does a unique one that comes or goes. Any other index only finds rows.
+    const unique = (a ?? b).same.startsWith('create unique index');
+    if ((a ?? b).type === 'index' && ((a && b) || unique)) {
+      diff.rulesChanged.push({ what: name, before: a?.shown ?? null, after: b?.shown ?? null });
+    } else diff.otherChanged.push(name);
   }
-  diff.otherChanged.sort();
   return diff;
 }
 
@@ -325,9 +424,8 @@ export function levelOf(diff, { breaking = false } = {}) {
     return 'major';
   }
   const rows = Object.values(diff.tables);
-  if (diff.tablesAdded.length || diff.columnsAdded.length || rows.some((t) => t.added.length || t.removed.length)) {
-    return 'minor';
-  }
+  const more = rows.some((t) => t.added.length || t.removed.length);
+  if (diff.tablesAdded.length || diff.columnsAdded.length || diff.rulesChanged.length || more) return 'minor';
   return rows.length || diff.otherChanged.length ? 'patch' : null;
 }
 
@@ -406,6 +504,14 @@ function places(before, after) {
 
 const columnName = (c) => (c.link ? c.name.replace(/ID$/, '') : c.name);
 
+// A rule that changed, as it was and as it is; of a long definition only the places that differ.
+function ruleLines({ what, before, after }) {
+  const long = before !== null && after !== null && Math.max(before.length, after.length) > LONG;
+  const side = (v) => (v === null ? '(none)' : code(cut(v, LONG)));
+  const pairs = long ? places(before, after).slice(0, PLACES) : [[before, after]];
+  return [`- rules of ${what}:`, ...pairs.flatMap(([was, now]) => [`  - was ${side(was)}`, `    now ${side(now)}`])];
+}
+
 function changeLines(column) {
   const { before, after } = column;
   const name = columnName(column);
@@ -473,6 +579,7 @@ export function render(diff, to, from) {
     ),
     ...diff.columnsRemoved.map((c) => `- column removed: ${c.table}.${c.column}`),
     ...diff.columnsChanged.map((c) => `- column changed: ${c.table}.${c.column}, ${code(c.before)} → ${code(c.after)}`),
+    ...diff.rulesChanged.flatMap(ruleLines),
     ...diff.otherChanged.map((o) => `- added, removed or changed: ${o}`),
   ];
   if (schema.length) out.push('## Tables and columns', '', ...schema, '');
