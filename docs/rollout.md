@@ -21,12 +21,24 @@ because it works with your login.
 
 3. Wait for the job **Plan**, and read its summary on the page of the run.
 4. **Review deployments → tick the target → Approve and deploy.** To say no, choose **Reject**.
-5. The job **Apply** plans again, loads, and compares. It is done when its summary ends with "**v1.1.0 is live.**"
+5. The job **Apply** asks GitHub that you approved, plans again, loads, and compares. It is done when its summary ends with
+   "**v1.1.0 is live.**"
+
+**Change nothing in the database from the plan until "is live".** The approval holds to the plan: **Apply** stops when a row
+that the load would remove or overwrite is no longer the same. But what is written into a table of the release after **Apply**
+has planned, while the load is on its way, is overwritten without a word.
 
 What is live: the **Deployments** on the front page of the repository link the release of `production` and of `staging`. The
 database itself holds the number too, in the table `DataRelease`.
 
 While a run waits for your approval, no other rollout starts. Reject or cancel an old run that you do not want.
+
+The tool does not rely on the settings of GitHub alone. **Plan** stops when the environment of the target asks for no
+reviewer, and **Apply** stops when GitHub records no approval of this run for it. The secret `PLAN_KEY`, any random text of
+32 characters or more, lets the approval hold to your rows without a word about them in the log.
+
+Cloudflare's free plan lets an account write 100,000 rows a day. One load writes about 26,800 (counted on a local D1), so
+count your tries on such a day.
 
 ## What the plan says
 
@@ -65,14 +77,20 @@ shown as "a value no release has", and rows of your own appear as numbers per ta
 | a load into a copy of the database fails | The release does not fit the rows the database has now. Report it with the words in brackets. |
 | the database changed within five minutes | A load that did not finish may still be running. Wait ten minutes and start again. |
 | Cloudflare refuses the token, or no connection | Check the two secrets of the environment; start again. |
+| the secret `PLAN_KEY` is missing or too short | Make one (`openssl rand -hex 32`, or a password manager) and save it as a secret of the repository. |
+| the environment does not ask for a reviewer | Settings → Environments → the target: tick **Required reviewers**, add yourself, choose **Save protection rules**. |
+| GitHub did not answer as it should | Read what it said. If it names the environment or the approval, check the setting above; else start again. |
 
 ### After your approval
 
 | The summary says | State of the database | What to do |
 | --- | --- | --- |
-| this plan is not the one that was approved | As before. | Start again, and read the new plan. |
+| GitHub records no approval of this run | As before. | Check **Required reviewers** of the environment, start a new run, approve it. |
+| this run was started a second time | As before. | Do not use "Re-run": start a new run. |
+| this plan is not the one that was approved | As before. Something changed: the database, the release, or a row that would go. | Start again, and read the new plan. |
 | a migration failed | Migrations that ran before it stay. The load did not start. | Fix the cause, start again. |
-| the load failed | D1 undoes a file that fails: the rows from before. | Start again. If rows turn out to be mixed, start again at once. |
+| the load failed | Either the old rows or the new ones: D1 undoes a file that fails, but after a lost connection it may have finished it. | Start again. |
+| the load ran, but the database could not be read back | The load took effect; it was not compared. | Start again. |
 | the load ran, but the database differs | New rows, something is not as in the release. | Roll out the version before. |
 | the items are not as before | The same. If you edited an item while the rollout ran, that is the reason. | Else: compare with your export, see [the last way out](#the-last-way-out-time-travel). |
 | nothing: the run broke off (cancelled, timed out, the runner died) | The load may still finish by itself. | Start again. The run sees the unfinished load, reads the database twice, five minutes apart, and goes on only when both are the same. It may need `accept_drift`. |
@@ -88,6 +106,36 @@ Roll out the release before: the same button, with its number. It is a normal ro
 - A release with a lower **first** number (`v1.x` when `v2.x` is live) is refused.
 
 Going back does not set your items back. If an item was edited to fit the newer release, edit it again.
+
+## Rehearse a failed load
+
+To see on Cloudflare itself that a load which fails changes nothing. **On `staging` only**, once `v1.0.0` is live there. It
+loads `v1.1.0` with one broken line at its end, from your own computer, set up as [below](#on-your-own-computer). Run these
+in the folder of the repository, one by one:
+
+```bash
+gh release download v1.1.0 --repo omnomnom-org/dnd-db --dir /tmp/rehearsal --pattern release.sql
+```
+
+```bash
+printf "\nINSERT INTO Rarity (rarityName) VALUES ('fails');\n" >> /tmp/rehearsal/release.sql
+```
+
+```bash
+npx wrangler@4.177.0 d1 execute dnd-db-staging --remote --file /tmp/rehearsal/release.sql
+```
+
+Answer `y` when it asks. It **must end with an error** (`NOT NULL constraint failed`).
+
+```bash
+node --no-warnings tools/rollout.mjs verify v1.0.0 --target staging --remote
+```
+
+It must say "The database is the same as v1.0.0." If it says anything else, do not roll out to `production`.
+
+```bash
+rm -r /tmp/rehearsal
+```
 
 ## Export your items
 
