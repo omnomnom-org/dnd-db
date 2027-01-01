@@ -291,10 +291,13 @@ const INTERNAL = /^(?:sqlite_|d1_|_cf_)/;
 export function readState(db) {
   const [all] = db.query('SELECT type, name, sql FROM sqlite_master ORDER BY type, name');
   const has = (name) => all.some((o) => o.type === 'table' && o.name === name);
-  const applied = has('d1_migrations') ? db.query('SELECT name FROM d1_migrations ORDER BY id')[0] : [];
-  const markers = has('DataRelease')
-    ? db.query('SELECT version, state, dataSha256 FROM DataRelease ORDER BY releaseID')[0]
-    : [];
+  // Both in one call where both are there: each call of wrangler takes seconds.
+  const asked = [
+    has('d1_migrations') && 'SELECT name FROM d1_migrations ORDER BY id',
+    has('DataRelease') && 'SELECT version, state, dataSha256 FROM DataRelease ORDER BY releaseID',
+  ];
+  const results = asked.some(Boolean) ? db.query(asked.filter(Boolean).join('; ')) : [];
+  const [applied, markers] = asked.map((sql) => (sql ? results.shift() : []));
   return { objects: all.filter((o) => !INTERNAL.test(o.name)), applied: applied.map((m) => m.name), markers };
 }
 
