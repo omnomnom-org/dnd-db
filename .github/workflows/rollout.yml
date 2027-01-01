@@ -1,0 +1,126 @@
+# Puts a release into a live database, or stops with nothing changed. Started by hand only: docs/rollout.md says how.
+#
+# `plan` reads the database and says what the load would change. `apply` waits for the one approval, asks GitHub that it
+# was given, plans again, and goes on only when that gives the same plan and the same rows that go. The logs of this
+# repository are public: tools/rollout.mjs prints no row of yours.
+name: Rollout
+run-name: Rollout ${{ inputs.version }} into ${{ inputs.target }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The release, for example v1.1.0
+        required: true
+        type: string
+      target:
+        description: The database
+        required: true
+        type: choice
+        options: [staging, production]
+        default: staging
+      accept_drift:
+        description: Overwrite what was changed by hand (read the plan first)
+        type: boolean
+        default: false
+      accept_removed:
+        description: How many rows of your own may be removed (the plan says the number)
+        type: string
+        default: ''
+      items_exported:
+        description: I have exported my items today (docs/rollout.md)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One rollout at a time, and a running one is never cancelled: a cancelled load may still finish.
+concurrency:
+  group: rollout
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: live-read # the token that only reads
+    permissions:
+      contents: read
+      actions: read # to see that the environment of the target asks for a reviewer
+    outputs:
+      digest: ${{ steps.plan.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the tags of the releases, to see that they are reachable from main
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Install wrangler
+        run: npm ci --ignore-scripts
+
+      - name: Say what the load would change
+        id: plan
+        env:
+          VERSION: ${{ inputs.version }}
+          TARGET: ${{ inputs.target }}
+          ACCEPT_DRIFT: ${{ inputs.accept_drift }}
+          ACCEPT_REMOVED: ${{ inputs.accept_removed }}
+          ITEMS_EXPORTED: ${{ inputs.items_exported }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PLAN_KEY: ${{ secrets.PLAN_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: >-
+          node --no-warnings tools/rollout.mjs plan "$VERSION" --target "$TARGET" --remote
+          --accept-drift "$ACCEPT_DRIFT" --accept-removed "$ACCEPT_REMOVED" --items-exported "$ITEMS_EXPORTED"
+
+  apply:
+    name: Apply
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The environment of the target asks for the approval. Its page links the release that is live.
+    environment:
+      name: ${{ inputs.target }}
+      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ inputs.version }}
+    permissions:
+      contents: read
+      actions: read # to ask whether this run was approved
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Install wrangler
+        run: npm ci --ignore-scripts
+
+      - name: Load the release and compare
+        env:
+          VERSION: ${{ inputs.version }}
+          TARGET: ${{ inputs.target }}
+          ACCEPT_DRIFT: ${{ inputs.accept_drift }}
+          ACCEPT_REMOVED: ${{ inputs.accept_removed }}
+          ITEMS_EXPORTED: ${{ inputs.items_exported }}
+          APPROVED: ${{ needs.plan.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PLAN_KEY: ${{ secrets.PLAN_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: >-
+          node --no-warnings tools/rollout.mjs apply "$VERSION" --target "$TARGET" --remote
+          --accept-drift "$ACCEPT_DRIFT" --accept-removed "$ACCEPT_REMOVED" --items-exported "$ITEMS_EXPORTED"
+          --approved "$APPROVED"

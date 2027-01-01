@@ -10,17 +10,18 @@ scripts that make and release them. The HTTP API that serves the database is [dn
 | `migrations/` | The tables, in numbered files. An applied file is never edited or renamed: a change is a new file. |
 | `seed/` | The rows, in seven files. They are generated, never edited by hand. |
 | `scripts/srd/` | The generator of `seed/`, its check, and the stat blocks the source data lacks. |
-| `tools/` | The release (make, compare, guard, publish), and the check of an empty database. |
+| `tools/` | The release (make, compare, guard, publish), the rollout, and the check of an empty database. |
 | `test/` | The tests. |
 | [`docs/releases.md`](docs/releases.md) | What a release is, how to read its `changes.md`, and the rules for a change. |
+| [`docs/rollout.md`](docs/rollout.md) | How to put a release into a database, what to do when it stops, and how to go back. |
 | [`docs/schema-plan.md`](docs/schema-plan.md) | What the tables are for, and where the data comes from. |
 
-## What this repository does not do yet
+## Releases and rollouts
 
-It does not roll anything out. A push to `main` that changes the data makes a numbered [release](docs/releases.md), a set of files.
-No workflow writes to a database: merging here changes nothing live.
+A push to `main` that changes the data makes a numbered [release](docs/releases.md), a set of files. Merging here changes nothing
+live: only the [Rollout](docs/rollout.md) workflow writes a release into a database, and it is started and approved by hand.
 
-**Until the rollout is ready, the live database is loaded as before**, by hand, from `seed/srd/` of dnd-db-rest
+**Until the first release has been rolled out into the live database, that database is loaded as before**, by hand, from `seed/srd/` of dnd-db-rest
 ([how](https://github.com/omnomnom-org/dnd-db-rest#srd-seed-data-seedsrd)). So an urgent correction goes into both places: here, and
 in the old one (the generator and `docs/db/seed/` in dnd-app, and the copy in `seed/srd/` of dnd-db-rest).
 
@@ -32,7 +33,8 @@ there, found by name, and adds their rarity tiers and attunement rules.
 
 ## Make the rows
 
-You need Node.js (the version in `.node-version`) and git; there are no packages to install. The source is
+You need Node.js (the version in `.node-version`) and git; there are no packages to install for this (only the rollout needs
+wrangler, and its test on a local D1 is skipped without it: `npm ci --ignore-scripts`). The source is
 [5e-bits/5e-srd-api](https://github.com/5e-bits/5e-srd-api) at one pinned commit, here cloned beside this repository:
 
 ```bash

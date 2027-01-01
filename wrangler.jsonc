@@ -7,6 +7,12 @@
       "database_name": "dnd-db",
       "database_id": "5b91e506-75c8-42e6-97f0-61317e69ae8a",
       "migrations_dir": "migrations"
+    },
+    // Where a rollout is tried first. It has no id here: wrangler finds it by its name. No item goes there.
+    {
+      "binding": "STAGING",
+      "database_name": "dnd-db-staging",
+      "migrations_dir": "migrations"
     }
   ]
 }

@@ -326,6 +326,7 @@ function diffRows(before, after, columns, links) {
   }
   const changed = pairs.map(([a, b]) => ({
     label: a.label,
+    rows: [a, b], // the row as it was and as it is; the rollout looks up in the releases what it may show of them
     columns: columns
       .filter((c) => a.values[c] !== b.values[c])
       .map((c) => ({

@@ -13,10 +13,11 @@ import { ASSETS } from './release.mjs';
 
 const NOTES = 100_000; // characters; GitHub takes 125,000
 
-const gh = (args, options) =>
+// Exported for the rollout, which asks the same things about the releases it loads.
+export const gh = (args, options) =>
   execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...options });
-const api = (path) => JSON.parse(gh(['api', `repos/{owner}/{repo}/${path}`]));
-const releases = () => JSON.parse(gh(['release', 'list', '--limit', '1000', '--json', 'tagName,isDraft,isPrerelease']));
+export const api = (path) => JSON.parse(gh(['api', `repos/{owner}/{repo}/${path}`]));
+export const releases = () => JSON.parse(gh(['release', 'list', '--limit', '1000', '--json', 'tagName,isDraft,isPrerelease']));
 const tags = () =>
   api('git/matching-refs/tags/v')
     .map((t) => t.ref.replace('refs/tags/', ''))
@@ -40,16 +41,22 @@ export function last(dir) {
   }
   const version = published[0];
   gh(['release', 'download', version, '--dir', dir]);
+  checkFiles(dir, version);
+  return version;
+}
+
+/** The manifest of a downloaded release, once every file it names has the sha256 it names. */
+export function checkFiles(dir, version) {
   const manifest = manifestOf(dir);
   if (manifest.version !== version) throw new Error(`release ${version} holds the manifest of ${manifest.version}`);
   for (const [name, sum] of Object.entries(manifest.files)) {
     const found = createHash('sha256').update(readFileSync(join(dir, name))).digest('hex');
     if (found !== sum) throw new Error(`release ${version}: ${name} is not the file its manifest names`);
   }
-  return version;
+  return manifest;
 }
 
-const isAncestor = (a, b, cwd) => {
+export const isAncestor = (a, b, cwd) => {
   const { status, stderr } = spawnSync('git', ['merge-base', '--is-ancestor', a, b], { cwd, encoding: 'utf8' });
   if (status !== 0 && status !== 1) throw new Error(`git merge-base ${a} ${b}: ${stderr.trim()}`);
   return status === 0;

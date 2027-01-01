@@ -21,7 +21,7 @@ import { compare, levelOf, load, migrated, nextVersion, openSide, readKeys, read
 import { pack } from './tar.mjs';
 
 const ITEM_BACKFILL = '07-items-backfill.sql';
-const SRD = 'SRD 5.2.1';
+export const SRD = 'SRD 5.2.1'; // the rollout asks for rows of another source too
 const SRD_ID = `(SELECT sourceID FROM Source WHERE sourceAbbrev = '${SRD}')`;
 const MAX_STATEMENT = 100_000; // bytes, the longest statement D1 takes
 export const ASSETS = ['release.sql', 'data.tar.gz', 'schema.sql', 'changes.md', 'manifest.json'];
