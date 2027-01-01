@@ -132,6 +132,21 @@ const SPELL_RULES = [
     (s) => /Range:|Duration:|Components?:|Concentration/.test(s.spellCastingTime),
   ],
   [
+    'has an unmatched parenthesis in its material',
+    (s) => (s.spellMaterial ?? '').split('(').length !== (s.spellMaterial ?? '').split(')').length,
+  ],
+  [
+    'has a stray comma in its material',
+    (s) =>
+      /,,|\+, GP|\b(?:a|an|as|the|which|worth), |black, pearl|stone, for each/.test(
+        s.spellMaterial,
+      ),
+  ],
+  [
+    'names a price in its material and has no cost',
+    (s) => /worth.*GP/.test(s.spellMaterial) && s.spellMaterialCostGp === null,
+  ],
+  [
     'has its upgrade text in the description',
     (s) => /(?:Using a Higher-Level Spell Slot|Cantrip Upgrade)\./.test(s.spellDescription),
   ],
