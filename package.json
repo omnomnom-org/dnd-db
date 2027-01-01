@@ -6,6 +6,8 @@
     "srd:seed": "node scripts/srd/build-srd-seed.mjs",
     "srd:check": "node --no-warnings scripts/srd/check-srd-seed.mjs",
     "db:check": "node --no-warnings tools/check-database.mjs",
+    "compare": "node --no-warnings tools/compare.mjs",
+    "release": "node --no-warnings tools/release.mjs",
     "test": "node --no-warnings --test test/*.test.mjs"
   }
 }

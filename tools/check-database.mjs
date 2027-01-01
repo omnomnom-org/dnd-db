@@ -5,14 +5,23 @@
 //   node tools/check-database.mjs             checks, in memory
 //   node tools/check-database.mjs dnd.sqlite  also writes the database to that file, which
 //                                             must not exist yet
+//   --release dist/new/release.sql            loads that file, as one load, in place of seed/
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { load } from './compare.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const expected = JSON.parse(readFileSync(new URL('rows.json', import.meta.url), 'utf8'));
-const [target] = process.argv.slice(2);
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { release: { type: 'string' } },
+});
+const [target] = positionals;
+// A release writes its marker row.
+if (values.release) expected.DataRelease = 1;
 
 const db = new DatabaseSync(':memory:');
 db.exec('PRAGMA foreign_keys = ON');
@@ -22,7 +31,7 @@ const fail = (...messages) => {
 };
 
 const loaded = {};
-for (const dir of ['migrations', 'seed']) {
+for (const dir of values.release ? ['migrations'] : ['migrations', 'seed']) {
   const files = readdirSync(join(root, dir))
     .filter((f) => f.endsWith('.sql'))
     .sort();
@@ -34,6 +43,13 @@ for (const dir of ['migrations', 'seed']) {
     }
   }
   loaded[dir] = files.length;
+}
+if (values.release) {
+  try {
+    load(db, readFileSync(values.release, 'utf8'));
+  } catch (err) {
+    fail(`${values.release}: ${err.message}`);
+  }
 }
 
 const failures = [];
@@ -71,6 +87,6 @@ if (target) {
 }
 const total = [...rows.values()].reduce((sum, n) => sum + n, 0);
 console.log(
-  `OK: ${loaded.migrations} migrations, ${loaded.seed} seed files, ` +
+  `OK: ${loaded.migrations} migrations, ${values.release ?? `${loaded.seed} seed files`}, ` +
     `${tables.length} tables, ${total} rows (SQLite ${db.prepare('SELECT sqlite_version() AS v').get().v})`,
 );

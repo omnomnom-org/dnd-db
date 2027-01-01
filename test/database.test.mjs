@@ -2,12 +2,13 @@
 // a copy of migrations/, seed/ and tools/.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { makeRelease } from '../tools/release.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -102,5 +103,28 @@ test('writes no file when it fails', () => {
     const file = join(copy, 'dnd.sqlite');
     assert.equal(check(copy, file).status, 1);
     assert.equal(existsSync(file), false);
+  });
+});
+
+test('a table that only rows.json knows', () => {
+  inCopy((copy) => {
+    const file = join(copy, 'tools/rows.json');
+    writeFileSync(file, readFileSync(file, 'utf8').replace('{', '{\n  "Familiar": 1,'));
+    const run = check(copy);
+    assert.equal(run.status, 1, run.stdout);
+    assert.match(run.stderr, /FAIL Familiar: no such table, rows\.json says 1/);
+  });
+});
+
+test('a release.sql in place of the seeds', () => {
+  inCopy((copy) => {
+    makeRelease({ root: copy, out: join(copy, 'dist'), commit: 'c0ffee' });
+    const file = join(copy, 'dist/release.sql');
+    const run = check(copy, '--release', file);
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /9667 rows/);
+
+    appendFileSync(file, 'DELETE FROM Poison;\n');
+    assert.match(check(copy, '--release', file).stderr, /FAIL Poison: 0 rows, rows\.json says 14/);
   });
 });
