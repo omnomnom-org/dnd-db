@@ -447,11 +447,13 @@ export function totals(diff) {
   };
 }
 
+const many = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
+
 /** The difference as Markdown. `to` is the newer snapshot, for the columns that are a row's key. */
 export function render(diff, to, from) {
   const n = totals(diff);
   const out = [
-    `**${n.changed} rows changed (${n.values} values), ${n.added} added, ${n.removed} removed.**`,
+    `**${many(n.changed, 'row')} changed (${many(n.values, 'value')}), ${n.added} added, ${n.removed} removed.**`,
     '',
   ];
   if (diff.lost.length) {

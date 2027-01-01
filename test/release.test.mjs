@@ -211,7 +211,7 @@ test('what changed since the release before names the next one', () => {
   appendFileSync(join(copy, 'seed/06-monsters.sql'), "\nUPDATE Spell SET spellRange = '999 feet' WHERE spellSlug = 'acid-arrow';\n");
   const patch = release(copy, first);
   assert.equal(patch.version, 'v1.0.1');
-  assert.match(read(patch.out, 'changes.md').toString(), /What is different from v1\.0\.0\.[\s\S]*`90 feet` → `999 feet`/);
+  assert.match(read(patch.out, 'changes.md').toString(), /What is different from v1\.0\.0\.[\s\S]*\*\*1 row changed \(1 value\)[\s\S]*`90 feet` → `999 feet`/);
   assert.equal(JSON.parse(read(patch.out, 'manifest.json')).previous, 'v1.0.0');
   assert.equal(release(copy, first, { breaking: true }).version, 'v2.0.0');
 
