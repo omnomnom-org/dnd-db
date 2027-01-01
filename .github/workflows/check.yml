@@ -4,8 +4,15 @@ on:
   pull_request:
     # The labels `breaking` and `touches-items` change what is checked
     types: [opened, synchronize, reopened, labeled, unlabeled]
-  # On main, release.yml calls this before it makes a release
+  # On main, release.yml calls this before it makes a release, with the labels of what was merged since the last one
   workflow_call:
+    inputs:
+      breaking:
+        type: boolean
+        default: false
+      touches_items:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -73,8 +80,7 @@ jobs:
 
       - name: Guard (what the migrations and the release may do)
         env:
-          # On main the label was asked for on the pull request, and release.yml asks again
-          TOUCHES_ITEMS: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'touches-items') }}
+          TOUCHES_ITEMS: ${{ inputs.touches_items || contains(github.event.pull_request.labels.*.name, 'touches-items') }}
         run: |
           args=()
           if [ -d dist/last ]; then args+=(--previous dist/last); fi
@@ -86,8 +92,8 @@ jobs:
 
       - name: From the last release and back, over invented items
         env:
-          BREAKING: ${{ contains(github.event.pull_request.labels.*.name, 'breaking') }}
-          TOUCHES_ITEMS: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'touches-items') }}
+          BREAKING: ${{ inputs.breaking || contains(github.event.pull_request.labels.*.name, 'breaking') }}
+          TOUCHES_ITEMS: ${{ inputs.touches_items || contains(github.event.pull_request.labels.*.name, 'touches-items') }}
         run: |
           next=dist/new
           args=()

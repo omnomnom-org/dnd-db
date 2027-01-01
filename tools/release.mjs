@@ -1,7 +1,8 @@
 // Makes the files of a numbered release of the data from migrations/ and seed/:
 //
-//   release.sql    the load: seeds 01 to 06, then the retire step (rows of the tables the seeds do not clear that this
-//                  release no longer has), then the marker row. No item table is written: 07 is left out.
+//   release.sql    the load: a refusal of a database that holds rows of another source, seeds 01 to 06, then the retire
+//                  step (rows of the tables the seeds do not clear that this release no longer has), then the marker row.
+//                  No item table is written: 07 is left out.
 //   data.tar.gz    migrations/, seed/ (07 included) and schema.sql
 //   schema.sql     the tables of the release, made from the migrations
 //   changes.md     what is different from the release before, for a person to read
@@ -114,7 +115,7 @@ function childrenFirst(db, tables) {
 }
 
 // The natural key of a row of `table` as one text, as SQL: parts that are links are looked up in the row they point to.
-function keyExpression(db, keys, table) {
+export function keyExpression(db, keys, table) {
   const part = (t, column) => {
     const fk = foreignKeys(db, t).find((f) => f.from === column);
     const own = `"${t}"."${column}"`;
@@ -183,10 +184,29 @@ export function loadSql(root, keys = readKeys()) {
       throw new Error(`${table}: the seeds put rows into a table a release does not own`);
     }
   }
-  const body = `${seedSql}-- What this release no longer has.\n${retireStep(db, keys, seedSql).join('\n')}\n`;
+  const body = `${refusal(db, tables)}${seedSql}-- What this release no longer has.\n${retireStep(db, keys, seedSql).join('\n')}\n`;
   checkStatements('the retire step', body);
   const counted = tables.map((t) => count(db, t)).join(' + ');
   return { db, migrations, body, rows, counted };
+}
+
+// The head of release.sql. The retire step and the seeds know the source of a row only where its table has one: own rows
+// that hang on an own row would go with it, and an own row with the key of an SRD one would be overwritten. So the load
+// is refused while there is a row of another source, by a row of DataRelease that its CHECK never stores.
+function refusal(db, tables) {
+  const counted = tables
+    .filter((t) => t !== 'Source' && columnsOf(db, t).some((c) => c.name === 'sourceID'))
+    .map((t) => `(SELECT COUNT(*) FROM "${t}" WHERE sourceID IS NOT ${SRD_ID})`)
+    .join('\n    + ');
+  return `-- WARNING: a database that takes releases holds only what this repository puts in it. This file stops, and changes
+-- nothing, when a table with a sourceID holds a row of another source than ${SRD}. It cannot see a row of your own in a
+-- table without a sourceID whose parents are all the SRD's (a feature of your own on an SRD class, a rarity of your
+-- own): such a row is removed or overwritten without a word. The same holds for a row of yours that names the SRD as
+-- its source. Run the file so that the first error ends it and undoes it, as D1 does; a tool that goes on after an
+-- error is not stopped.
+INSERT INTO DataRelease (version, state, dataSha256, rowsExpected, rowsFound)
+  SELECT 'none', 'refused', '', 0, 0 WHERE 0 < ${counted};
+`;
 }
 
 const marker = (version, dataSha256, expected, counted) =>
@@ -227,7 +247,7 @@ const rowTable = (rows) =>
   ].join('\n');
 
 /** Writes the release into `out`, and returns { version }; { version: null } and no files when nothing changed. */
-export function makeRelease({ root, out, previous, breaking = false, commit }) {
+export function makeRelease({ root, out, previous, breaking = false, touchesItems = false, commit }) {
   const keys = readKeys(join(root, 'tools/keys.json'));
   const { db, migrations, body, rows, counted } = loadSql(root, keys);
   const schema = schemaSql(db);
@@ -289,6 +309,7 @@ export function makeRelease({ root, out, previous, breaking = false, commit }) {
     previous: before,
     commit,
     lastMigration: migrations.at(-1)[0],
+    touchesItems,
     files: Object.fromEntries(Object.entries(files).map(([n, c]) => [n, sha256(c)])),
     rows,
   };
@@ -302,6 +323,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       previous: { type: 'string' },
       out: { type: 'string', default: 'dist/new' },
       breaking: { type: 'boolean' },
+      'touches-items': { type: 'boolean' },
       commit: { type: 'string' },
     },
   });
@@ -309,7 +331,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   try {
     const commit =
       values.commit ?? execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-    const { version, previous } = makeRelease({ ...values, root, commit });
+    const { version, previous } = makeRelease({ ...values, touchesItems: values['touches-items'], root, commit });
     console.log(version ? `${version} is in ${values.out}` : `Nothing changed since ${previous}: no release.`);
   } catch (err) {
     console.error(`FAIL ${err.message}`);

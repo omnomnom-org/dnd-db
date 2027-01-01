@@ -7,6 +7,8 @@ Runs the exact files on an empty in-memory SQLite and lets SQLite say what every
   item table, or drops a table an item table points to, needs --touches-items (the label of the pull request). 0001 to
   0003, and those the release before already has (--previous), are applied already and are only run.
 
+A file that the guard checks must hold a statement, and none longer than D1 takes.
+
     python3 -I tools/guard.py [--touches-items] [--previous DIR] [--root DIR] [release.sql]
 
 Python and its standard library only.
@@ -15,10 +17,17 @@ Python and its standard library only.
 import argparse
 import json
 import pathlib
+import re
 import sqlite3
 import sys
 
 APPLIED = 3  # migrations up to this number were in the live database before there were releases
+MAX_STATEMENT = 100_000  # bytes, the longest statement D1 takes
+# What is stepped over to find where a statement ends: a text, a quoted name and a comment may hold a semicolon.
+SKIP = re.compile(
+    r"""'[^']*(?:''[^']*)*'|"[^"]*(?:""[^"]*)*"|`[^`]*(?:``[^`]*)*`|\[[^\]]*\]|--[^\n]*|/\*[\s\S]*?\*/|;"""
+)
+BARE = re.compile(r"\A(?:\s|--[^\n]*(?:\n|\Z)|/\*[\s\S]*?\*/)+")  # what stands before a statement
 
 READ = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE}
 WRITE = {sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE}
@@ -62,6 +71,19 @@ def run(db, name, sql, allowed):
         db.set_authorizer(None)
     if denied:
         raise Refused(f"{name}: not allowed: {denied[0]}")
+
+
+def check_statements(name, sql):
+    """Refuses a file that says nothing, and a statement that D1 would not take."""
+    ends = [match.end() for match in SKIP.finditer(sql) if match.group() == ";"]
+    statements = [BARE.sub("", sql[start:end]) for start, end in zip([0, *ends], [*ends, len(sql)])]
+    statements = [statement for statement in statements if statement.strip() not in ("", ";")]
+    if not statements:
+        raise Refused(f"{name}: not allowed: no statement in it")
+    for statement in statements:
+        size = len(statement.encode())
+        if size > MAX_STATEMENT:
+            raise Refused(f"{name}: not allowed: a statement of {size} bytes, D1 takes {MAX_STATEMENT}")
 
 
 def item_schema(db, items):
@@ -137,12 +159,15 @@ def main():
             referenced.update(
                 row[2].lower() for table in items for row in db.execute(f'PRAGMA foreign_key_list("{table}")')
             )
+            check_statements(f"migrations/{path.name}", sql)
             run(db, f"migrations/{path.name}", sql, migration)
             # A change elsewhere can rewrite an item table too: renaming a table it points to does.
             if not args.touches_items and item_schema(db, items) != before:
                 raise Refused(f"migrations/{path.name}: not allowed: it changes an item table")
         if args.release:
-            run(db, args.release, pathlib.Path(args.release).read_text(), release)
+            sql = pathlib.Path(args.release).read_text()
+            check_statements(args.release, sql)
+            run(db, args.release, sql, release)
     except Refused as refused:
         print(f"FAIL {refused}", file=sys.stderr)
         return 1

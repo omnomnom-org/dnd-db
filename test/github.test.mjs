@@ -144,3 +144,25 @@ test('labels of every pull request since the last release count, and an older co
   git('commit', '-q', '--allow-empty', '-m', 'side');
   assert.throws(() => since(released(two), git('rev-parse', 'HEAD'), repo), /not in the history/);
 });
+
+// The workflows cannot run here. What they hand to the guard and to check-upgrade is pinned as it is written.
+test('on main the permissions are the labels of what was merged, and nothing grants one by itself', () => {
+  const workflow = (name) => readFileSync(join(root, '.github/workflows', name), 'utf8');
+  const label = (input, name) => `\${{ inputs.${input} || contains(github.event.pull_request.labels.*.name, '${name}') }}`;
+  const grants = [...workflow('check.yml').matchAll(/^ +(BREAKING|TOUCHES_ITEMS): (.*)$/gm)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(grants, [
+    ['TOUCHES_ITEMS', label('touches_items', 'touches-items')],
+    ['BREAKING', label('breaking', 'breaking')],
+    ['TOUCHES_ITEMS', label('touches_items', 'touches-items')],
+  ]);
+  assert.equal(workflow('check.yml').match(/type: boolean\n +default: false/g).length, 2);
+  const release = workflow('release.yml');
+  for (const input of ['breaking', 'touches_items']) {
+    assert.ok(release.includes(`      ${input}: \${{ needs.labels.outputs.${input} == 'true' }}\n`), input);
+    assert.ok(release.includes(`      ${input}: \${{ steps.since.outputs.${input} }}\n`), input);
+  }
+  // The label reaches the manifest.
+  const make = release.slice(release.indexOf('- name: Make the files'), release.indexOf('- name: Say why'));
+  assert.match(make, /TOUCHES_ITEMS: \$\{\{ needs\.labels\.outputs\.touches_items \}\}/);
+  assert.match(make, /args\+=\(--touches-items\)/);
+});

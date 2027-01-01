@@ -109,7 +109,8 @@ test('writes no file when it fails', () => {
 test('a table that only rows.json knows', () => {
   inCopy((copy) => {
     const file = join(copy, 'tools/rows.json');
-    writeFileSync(file, readFileSync(file, 'utf8').replace('{', '{\n  "Familiar": 1,'));
+    const rows = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...rows, Familiar: 1 }));
     const run = check(copy);
     assert.equal(run.status, 1, run.stdout);
     assert.match(run.stderr, /FAIL Familiar: no such table, rows\.json says 1/);

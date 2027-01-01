@@ -38,8 +38,10 @@ function edited(dir, edit) {
   writeFileSync(file, changed);
   return out;
 }
-const beforeMarker = (statement) => (sql) =>
-  sql.replace('INSERT INTO DataRelease', `${statement}\nINSERT INTO DataRelease`);
+const beforeMarker = (statement) => (sql) => {
+  const at = sql.lastIndexOf('INSERT INTO DataRelease');
+  return `${sql.slice(0, at)}${statement}\n${sql.slice(at)}`;
+};
 
 test('before the first release, the new one is loaded over itself', () => {
   const done = checkUpgrade({ next: first });
@@ -100,4 +102,50 @@ test('a new column goes with the release before, a dropped one gives no way back
   const dropped = join(column.copy, 'dist-2');
   assert.equal(makeRelease({ root: column.copy, out: dropped, previous: column.out, commit: 'c0ffee' }).version, 'v2.0.0');
   assert.match(checkUpgrade({ next: dropped, previous: column.out })[1], /no way back/);
+});
+
+test('a release that gives a rarity another name is caught, though no item row changes', () => {
+  // The names and slugs of two rarities change places: every item keeps its number, and now names the other one.
+  const swap = (from, to) => `UPDATE Rarity SET rarityName = '${to}', raritySlug = '${to}' WHERE rarityName = '${from}';`;
+  const next = release(
+    { 'seed/06-monsters.sql': [swap('Common', 'x'), swap('Rare', 'Common'), swap('x', 'Rare')].join('\n') },
+    first,
+  ).out;
+  assert.throws(() => checkUpgrade({ next, previous: first }), /the new release: what rows of \w+ point to by rarityID changed/);
+  const allowed = checkUpgrade({ next, previous: first, touchesItems: true }).join('\n');
+  assert.match(allowed, /point to by rarityID changed, as touches-items allows/);
+});
+
+// The three checks after a load that no fault above reaches, each with a release.sql made to fail it alone.
+test('a release that leaves a link pointing nowhere is caught', () => {
+  // A load is one transaction with the links enforced: only a file that gets out of both can leave one behind.
+  const next = edited(
+    first,
+    beforeMarker(`COMMIT;
+PRAGMA foreign_keys = OFF;
+UPDATE SpellClass SET classID = 999999 WHERE spellID = ${SLUG};
+PRAGMA foreign_keys = ON;
+BEGIN;`),
+  );
+  assert.throws(() => checkUpgrade({ next }), /once more: \d+ links point nowhere/);
+});
+
+test('a release that treats a database with a release differently from an empty one is caught', () => {
+  const next = edited(
+    first,
+    beforeMarker("UPDATE Spell SET spellRange = 'x' WHERE spellSlug = 'acid-arrow' AND EXISTS (SELECT 1 FROM DataRelease);"),
+  );
+  assert.throws(
+    () => checkUpgrade({ next }),
+    /once more: Spell is not as a load into an empty database leaves it: Acid Arrow/,
+  );
+});
+
+test('a database that names another version than the one loaded is caught', () => {
+  const next = edited(
+    first,
+    (sql) => `${sql}INSERT INTO DataRelease (version, state, dataSha256, rowsExpected, rowsFound)
+  SELECT 'v9.9.9', 'loaded', '', 0, 0;\n`,
+  );
+  assert.throws(() => checkUpgrade({ next }), /once more: DataRelease says v9\.9\.9, not v1\.0\.0/);
 });
