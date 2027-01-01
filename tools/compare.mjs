@@ -463,6 +463,11 @@ function code(value) {
   return `${fence}${pad}${text}${pad}${fence}`;
 }
 
+// The name of a row stands as it is while Markdown can read nothing into it (no tag, mention, link or emphasis); any
+// other is shown as a value is.
+const PLAIN = /^[\p{L}\p{M}\p{N}\p{Pd}\p{Pi}\p{Pf} ,.'"()+:;?!%=/]*$/u;
+const title = (label) => (PLAIN.test(label) && !/:\/\/|www\./i.test(label) ? label : code(label));
+
 // The places where two texts differ, word by word (longest common subsequence).
 function places(before, after) {
   const words = (s) => s.match(/\s*\S+|\s+/g) ?? [];
@@ -533,7 +538,7 @@ const rowLine = (table, row) => {
   const values = Object.entries(row.shown)
     .filter(([c, v]) => v !== null && !table.key.includes(c))
     .map(([c, v]) => `${table.links.has(c) ? c.replace(/ID$/, '') : c}: ${code(typeof v === 'string' ? cut(v, SHORT) : v)}`);
-  return `- ${row.label}${values.length ? ` — ${values.join(', ')}` : ''}`;
+  return `- ${title(row.label)}${values.length ? ` — ${values.join(', ')}` : ''}`;
 };
 
 const limited = (rows, render) => {
@@ -566,7 +571,7 @@ export function render(diff, to, from) {
     out.push('## Links that were lost', '', 'These rows pointed to another row before and now point to nothing.', '');
     out.push(
       ...limited(diff.lost, (l) => [
-        `- ${l.table}, ${l.label}: ${l.column.replace(/ID$/, '')} was ${code(l.before)}`,
+        `- ${l.table}, ${title(l.label)}: ${l.column.replace(/ID$/, '')} was ${code(l.before)}`,
       ]),
       '',
     );
@@ -600,7 +605,7 @@ export function render(diff, to, from) {
     }
     if (t.changed.length) {
       out.push('### Changed', '');
-      out.push(...limited(t.changed, (r) => [`**${r.label}**`, '', ...r.columns.flatMap(changeLines), '']));
+      out.push(...limited(t.changed, (r) => [`**${title(r.label)}**`, '', ...r.columns.flatMap(changeLines), '']));
     }
   }
   return out.join('\n');

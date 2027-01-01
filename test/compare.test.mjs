@@ -87,6 +87,25 @@ test('a link that was lost is listed on its own', () => {
   assert.match(render(diff, snapshot(db, keys), snapshot(base, keys)), /## Links that were lost/);
 });
 
+test('a name that Markdown would read something into is shown as text, wherever it stands', () => {
+  const names = ['<img src=x>', '@octocat', '[x](y)', 'see https://example.com', 'www.example.com'];
+  const added = changed(
+    names.map((n) => `INSERT INTO Language (languageName, languageKind, sourceID) VALUES ('${n}', 'rare', 1);`).join(''),
+  );
+  const renamed = changed(`UPDATE Spell SET spellName = '<b>Acid</b> #1' WHERE spellSlug = 'acid-arrow'`);
+  for (const n of names) assert.ok(shown(added).includes(`\n- \`${n}\``), n);
+  // A changed row is headed by the name it had before.
+  const back = render(compareDatabases(renamed.db, base), snapshot(base, keys), snapshot(renamed.db, keys));
+  assert.match(back, /^\*\*`<b>Acid<\/b> #1`\*\*$/m);
+  // So is a lost link.
+  const rename = `UPDATE Background SET backgroundName = '@octocat'
+    WHERE backgroundID = (SELECT min(backgroundID) FROM Background WHERE toolEquipmentID IS NOT NULL);`;
+  const named = changed(rename);
+  const lost = changed(`${rename} UPDATE Background SET toolEquipmentID = NULL WHERE backgroundName = '@octocat'`);
+  const line = render(compareDatabases(named.db, lost.db), snapshot(lost.db, keys), snapshot(named.db, keys));
+  assert.match(line, /^- Background, `@octocat`: /m);
+});
+
 test('a link that is part of the key counts as lost, not as another row', () => {
   const { diff } = changed(`UPDATE MonsterGear SET equipmentID = NULL WHERE monsterGearID =
     (SELECT min(monsterGearID) FROM MonsterGear WHERE equipmentID IS NOT NULL)`);
