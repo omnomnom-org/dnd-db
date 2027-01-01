@@ -6,7 +6,7 @@
 //   git -C <dir> checkout <PINNED_COMMIT>
 //   node scripts/srd/build-srd-seed.mjs <dir> [outDir]      (outDir: seed)
 //
-// A checkout at another commit is refused.
+// A checkout at another commit is refused. --any-commit builds from it all the same.
 //
 // Every file is idempotent: parent rows are upserted on their slug or natural key, so
 // their IDs survive a re-run, and child rows are deleted and re-inserted. Foreign keys
@@ -25,9 +25,13 @@ const DATA_SUBDIR = 'packages/5e-database/src/2024/en';
 const SRD = 'SRD 5.2.1';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const [checkout, outArg] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const anyCommit = args.includes('--any-commit');
+const [checkout, outArg] = args.filter((a) => a !== '--any-commit');
 if (!checkout) {
-  console.error('usage: node scripts/srd/build-srd-seed.mjs <5e-srd-api checkout> [outDir]');
+  console.error(
+    'usage: node scripts/srd/build-srd-seed.mjs <5e-srd-api checkout> [outDir] [--any-commit]',
+  );
   process.exit(1);
 }
 const dataDir = join(checkout, DATA_SUBDIR);
@@ -40,9 +44,13 @@ try {
   // Not a git checkout (e.g. a tarball); the header just says "unknown".
 }
 if (commit !== PINNED_COMMIT) {
-  // The generator, the extra monsters and the row counts were checked against that one commit.
-  console.error(`error: data is at ${commit}, the script was checked against ${PINNED_COMMIT}`);
-  process.exit(1);
+  // The hand fixes of repairs.mjs were read against that one commit.
+  const found = `data is at ${commit}, the script was checked against ${PINNED_COMMIT}`;
+  if (!anyCommit) {
+    console.error(`error: ${found}; --any-commit goes on`);
+    process.exit(1);
+  }
+  console.warn(`warning: ${found}`);
 }
 
 // Every record must be a 2024 (SRD 5.2.x, "5.5e") record; the same repo also ships
