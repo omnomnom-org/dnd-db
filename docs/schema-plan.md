@@ -234,12 +234,17 @@ class table column that the script corrects differs from the SRD, or if a row ha
 one of the faults below.
 
 The dataset delivers some rows wrong: components inside a range, upgrade text
-inside a description, cut tables, stray commas and species traits that exist only
-per Draconic Ancestor. `scripts/srd/repairs.mjs` puts them right before the SQL is
-written, by rule where the dataset's own text is enough, and from its
-`HAND_FIXES` table where text had to be typed in from the SRD. The script stops
-once the dataset no longer needs an entry. One fault stays: the Telekinesis
-description ends mid-sentence.
+inside a description, cut or run-together tables, stat blocks in the higher-level
+text, split words, stray commas and species traits that exist only per Draconic
+Ancestor. `scripts/srd/repairs.mjs` puts them right before the SQL is written, by
+rule where the dataset's own text is enough, and from its `HAND_FIXES` table where
+text had to be typed in from the SRD. The script stops once the dataset no longer
+needs an entry, and refuses a checkout at another commit unless given
+`--any-commit`.
+
+Two things stay. The Telekinesis description ends mid-sentence. A material that
+names two prices keeps only the first in `spellMaterialCostGp`: Astral Projection,
+Clone, Legend Lore and Secret Chest.
 
 The dataset lacks the SRD's Octopus. The script adds it from
 `scripts/srd/extra-monsters.json`, which holds stat blocks copied by hand from the
