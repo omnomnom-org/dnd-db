@@ -15,7 +15,7 @@
 // says is printed, only what kind of error it is. Of the database, counts are printed, and strings of rows that a release
 // has, taken from the release. Of the item tables only numbers are ever asked for.
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -111,6 +111,7 @@ export function openDatabase({ run, target, local, tmp }) {
     }
   };
   return {
+    remote: !local,
     /** The rows of each statement of `sql`. */
     query(sql, what = 'Reading the database') {
       const results = answer(what, call(what, ['d1', 'execute', name, ...where, '--json', '--command', sql]));
@@ -147,16 +148,17 @@ export const folderReleases = (dir) => ({
   fetch: (version) => (existsSync(join(dir, version, 'manifest.json')) ? { dir: join(dir, version) } : null),
 });
 
+// What gh says is about this repository, which anyone can read.
+const ask = (call, more = '') => {
+  try {
+    return call();
+  } catch (err) {
+    throw new Stop(`GitHub did not answer as it should: ${err.message.trim()}${more}`);
+  }
+};
+
 /** The releases of the repository on GitHub. Only one that cannot be changed and was made from `main` is taken. */
 export function githubReleases(tmp, { repo = root, main = 'origin/main' } = {}) {
-  // What gh says is about releases, which anyone can read.
-  const ask = (call) => {
-    try {
-      return call();
-    } catch (err) {
-      throw new Stop(`GitHub did not answer as it should: ${err.message.trim()}`);
-    }
-  };
   const versions = () =>
     ask(releaseList)
       .filter((r) => !r.isDraft && !r.isPrerelease && VERSION.test(r.tagName))
@@ -242,6 +244,43 @@ const releaseDatabase = (release) => {
   load(db, release.sql);
   return db;
 };
+
+// ---------------------------------------------------------------------------
+// The approval. GitHub asks for it only if the environment says so: both are asked of GitHub itself.
+
+const setting = (target) =>
+  ` Nothing changed. Look at Settings, Environments, ${target} of the repository: "Required reviewers" must be ticked, ` +
+  'with you in it, and saved with "Save protection rules".';
+
+/** The environment of the target asks for a reviewer. */
+export function checkReviewers(target) {
+  const rules = ask(() => api(`environments/${target}`), setting(target))?.protection_rules;
+  if (!Array.isArray(rules) || !rules.some((rule) => rule?.type === 'required_reviewers')) {
+    throw new Stop(`the environment ${target} does not ask for a reviewer before a load.${setting(target)}`);
+  }
+}
+
+/** This run was approved for the environment of the target, and by no earlier attempt of it. */
+export function checkApproval(target) {
+  const { GITHUB_RUN_ID: run, GITHUB_RUN_ATTEMPT: attempt } = process.env;
+  if (attempt !== '1') {
+    throw new Stop(
+      'this run was started a second time, and an approval of the first would count for it. Nothing changed. Start a new run.',
+    );
+  }
+  const reviews = ask(() => api(`actions/runs/${run}/approvals`), setting(target));
+  const approved =
+    Array.isArray(reviews) &&
+    reviews.some(
+      (review) =>
+        review?.state === 'approved' &&
+        Array.isArray(review.environments) &&
+        review.environments.some((e) => String(e?.name).toLowerCase() === target),
+    );
+  if (!approved) {
+    throw new Stop(`GitHub records no approval of this run for the environment ${target}.${setting(target)}`);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // The database as it is
@@ -440,6 +479,29 @@ export function drift(release, live) {
   return found;
 }
 
+/**
+ * Every row of the database that a load takes away or writes over, as the database holds it: the rows that `after` does
+ * not have with the same values. One text for the whole set, in an order that does not depend on how the rows were read.
+ * It is only ever given to the HMAC of plan(): it holds your rows.
+ */
+export function goingRows(before, after) {
+  const tables = Object.keys(before.tables).sort().map((table) => {
+    const { rows } = before.tables[table];
+    // The columns of the database: one that a migration adds holds nothing of yours yet.
+    const columns = Object.keys(rows[0]?.values ?? {}).sort();
+    const text = (row) => JSON.stringify(columns.map((c) => [c, row.values[c] ?? null]));
+    const stay = new Map(); // a row of after → how often it is there
+    for (const row of after.tables[table]?.rows ?? []) stay.set(text(row), (stay.get(text(row)) ?? 0) + 1);
+    const going = rows.map(text).filter((row) => {
+      const left = stay.get(row) ?? 0;
+      stay.set(row, left - 1);
+      return left <= 0;
+    });
+    return [table, going.sort()];
+  });
+  return JSON.stringify(tables.filter(([, going]) => going.length));
+}
+
 const OTHER = 'a value no release has';
 
 /**
@@ -618,11 +680,15 @@ const sorted = (rows) =>
   JSON.stringify(Object.entries(rows).map(([t, list]) => [t, list.map((r) => JSON.stringify(r)).sort()]));
 
 /**
- * Reads, compares and decides; writes nothing. Returns the report, the reasons to stop, the digest of both, and what
- * apply needs.
+ * Reads, compares and decides; writes nothing. Returns the report, the reasons to stop, the digest of what the approval
+ * is for, and what apply needs. `planKey` makes the digest hold to your rows without telling anything about them; plan
+ * and apply give the same digest only with the same key.
  */
-export async function plan({ version, target, db, source, keys = readKeys(), allowed, tmp, wait, say, names = false }) {
+export async function plan(options) {
+  const { version, target, db, source, keys = readKeys(), allowed, tmp, wait, say, names = false } = options;
+  const { planKey = randomBytes(32) } = options;
   if (!VERSION.test(version ?? '')) throw new Stop('the version is written like v1.2.0');
+  if (db.remote && process.env.GITHUB_ACTIONS) checkReviewers(target);
   const chosen = readVersion(source, version);
   let state = readState(db);
   const { live, unfinished } = markerState(state.markers);
@@ -691,6 +757,7 @@ export async function plan({ version, target, db, source, keys = readKeys(), all
     '',
   ];
   const named = []; // your own rows by name: for --names, on your own computer, never in the report
+  let rowsMac = null; // the HMAC of the rows that a load takes away or writes over
   const done = (stops, extra = {}) => {
     report.push(`## Plan: ${version} into ${target}`, '');
     report.push(
@@ -700,9 +767,7 @@ export async function plan({ version, target, db, source, keys = readKeys(), all
       '',
       ...detail,
     );
-    const digest = sha256(
-      JSON.stringify([report, chosen.manifest.files, state.applied, state.markers]),
-    );
+    const digest = sha256(JSON.stringify([report, chosen.manifest.files, state.applied, state.markers, rowsMac]));
     return { report: report.join('\n'), stops, digest, named, ...extra };
   };
 
@@ -730,11 +795,15 @@ export async function plan({ version, target, db, source, keys = readKeys(), all
     for (const [, sql] of pending) after.exec(sql);
     load(after, chosen.sql);
   } catch (err) {
-    return done([`A load of ${version} into a copy of the database fails: ${kindOf(err.message)}.`]);
+    // The table is said only if it is one that a release fills: never the row.
+    const table = /UNIQUE constraint failed: (\w+)\./.exec(err.message)?.[1];
+    const where = table && Object.hasOwn(keys.release, table) ? `, in the table ${table}` : '';
+    return done([`A load of ${version} into a copy of the database fails: ${kindOf(err.message)}${where}.`]);
   }
 
   const liveRelease = live ? snapshot(releaseDatabase(release(live)), keys, { old: true }) : null;
   const afterSnap = snapshot(after, keys, { old: true });
+  rowsMac = createHmac('sha256', planKey).update(goingRows(liveSnap, afterSnap)).digest('hex');
   const drifted = drift(liveRelease ?? chosenSnap, liveSnap);
   if (Object.keys(drifted).length) {
     detail.push(
@@ -755,7 +824,7 @@ export async function plan({ version, target, db, source, keys = readKeys(), all
     for (const [table, list] of own) named.push(...list.map((r) => `${table}: ${r.label}`));
   }
   for (const [table, n] of Object.entries(unnamed)) {
-    detail.push(`- ${table}: ${many(n, 'more row')} that change and that no release names`, '');
+    detail.push(`- ${table}: ${many(n, 'more row')} that ${n === 1 ? 'changes' : 'change'} and that no release names`, '');
   }
 
   const links = movedIds(before, after, keys, itemLinks(expected, keys));
@@ -809,7 +878,9 @@ export function verify({ db, chosen, sqlByName, keys = readKeys() }) {
 }
 
 export async function apply(options) {
-  const { db, keys = readKeys(), approved, runId, tmp, emit, bookmark } = options;
+  const { db, target, keys = readKeys(), approved, runId, tmp, emit, bookmark } = options;
+  // Before anything is written to a live database.
+  if (db.remote) checkApproval(target);
   const planned = await plan({ ...options, keys });
   emit(planned.report);
   if (planned.stops.length) throw new Stop('the plan says no. Nothing changed.');
@@ -852,27 +923,34 @@ export async function apply(options) {
     db.loadFile(file);
   } catch (err) {
     if (!(err instanceof Stop)) throw err;
-    throw new Stop(
-      `${err.message} D1 undoes a file that fails, so the rows from before are there. Start the rollout again; ` +
-        'if the rows turn out to be mixed, at once.',
-    );
+    throw new Stop(`${err.message} The database holds either the old or the new rows. Start the rollout again.`);
   }
 
   const back = live && live !== version ? `Roll out ${live}, the version before.` : 'See docs/rollout.md.';
-  const { problems, after } = verify({ db, chosen, sqlByName, keys });
-  if (itemTables.length) {
-    const found = problems.length;
-    const links = movedIds(before, after, keys, itemLinks(after, keys));
-    const now = countItems(db, itemTables, links);
-    const changed = itemTables.filter((t) => items.tables[t] !== now.tables[t]).length;
-    if (changed || now.nowhere || now.gone || now.moved !== items.moved) {
-      problems.push(
-        `the items are not as before: ${many(changed, 'table')} with other counts, ` +
-          `${now.nowhere + now.gone} links point nowhere, ${now.moved} to something else (the plan said ${items.moved})`,
-      );
+  let problems;
+  try {
+    const found = verify({ db, chosen, sqlByName, keys });
+    problems = found.problems;
+    if (itemTables.length) {
+      const count = problems.length;
+      const links = movedIds(before, found.after, keys, itemLinks(found.after, keys));
+      const now = countItems(db, itemTables, links);
+      const changed = itemTables.filter((t) => items.tables[t] !== now.tables[t]).length;
+      if (changed || now.nowhere || now.gone || now.moved !== items.moved) {
+        problems.push(
+          `the items are not as before: ${many(changed, 'table')} with other counts, ` +
+            `${now.nowhere + now.gone} links point nowhere, ${now.moved} to something else (the plan said ${items.moved})`,
+        );
+      }
+      const said = items.moved ? `${items.moved} links differ, as the plan said` : 'same';
+      emit(`Items: ${problems.length > count ? 'not as before, see below' : said}.`);
     }
-    const said = items.moved ? `${items.moved} links differ, as the plan said` : 'same';
-    emit(`Items: ${problems.length > found ? 'not as before, see below' : said}.`);
+  } catch (err) {
+    const why = err instanceof Stop ? err.message : `An unexpected error (${err.constructor.name}).`;
+    throw new Stop(
+      `the load ran, but the database could not be read back and compared. ${why} ` +
+        'Start the rollout again: it reads the database anew, and loads and compares once more.',
+    );
   }
   if (problems.length) {
     throw new Stop(`the load ran, but the database differs from ${version}: ${problems.join('; ')}. ${back}`);
@@ -929,6 +1007,17 @@ async function main(argv) {
     delete process.env[name];
   }
 
+  // The key of the digest. Like the token of Cloudflare, no other program is given it.
+  const planKey = process.env.PLAN_KEY ?? '';
+  delete process.env.PLAN_KEY;
+  if (process.env.GITHUB_ACTIONS && command !== 'verify' && planKey.length < 32) {
+    throw new Stop(
+      'the secret PLAN_KEY is missing or shorter than 32 characters. Make one with a password manager or ' +
+        '`openssl rand -hex 32`, and save it under Settings, Secrets and variables, Actions, as a repository secret. ' +
+        'Nothing changed.',
+    );
+  }
+
   const tmp = mkdtempSync(join(tmpdir(), 'rollout-'));
   const emit = (text) => {
     console.log(text);
@@ -943,6 +1032,7 @@ async function main(argv) {
       db,
       source,
       allowed,
+      planKey: planKey || undefined, // on your own computer a key of its own for each run
       tmp,
       say: (text) => console.log(text),
       wait: (ms) => new Promise((done) => setTimeout(done, ms)),

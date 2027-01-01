@@ -17,7 +17,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
-import { after, before, describe, test } from 'node:test';
+import { after, before, beforeEach, describe, test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { load } from '../tools/compare.mjs';
 import { makeRelease, statements } from '../tools/release.mjs';
@@ -29,6 +29,7 @@ import {
   kindOf,
   openDatabase,
   plan,
+  readRows,
   readVersion,
   shownDiff,
   Stop,
@@ -143,15 +144,17 @@ function fakeD1(file) {
 }
 
 const NOTHING = { drift: false, removed: null, itemsExported: false };
+const KEY = 'an invented key of 32 characters'; // PLAN_KEY of the tests
 
 /** Everything a run says goes into `said`. */
-function options(d1, version, { source = 'main', allowed = {}, ...more } = {}) {
+function options(d1, version, { source = 'main', allowed = {}, remote = false, ...more } = {}) {
   const said = [];
   return {
     said,
     version,
     target: 'production',
-    db: openDatabase({ run: d1.run, target: 'production', local: join(tmp, 'unused'), tmp }),
+    db: openDatabase({ run: d1.run, target: 'production', local: remote ? undefined : join(tmp, 'unused'), tmp }),
+    planKey: KEY,
     source: folderReleases(sets[source]),
     allowed: { ...NOTHING, ...allowed },
     tmp,
@@ -214,6 +217,11 @@ before(async () => {
     );
   make('swap', v1, swap);
   make('swapTouches', v1, swap, { touchesItems: true });
+  const migration = (name, sql) => (repo) => writeFileSync(join(repo, 'migrations', name), sql);
+  make('itemColumn', v1, migration('0005_item.sql', 'ALTER TABLE Item ADD COLUMN itemNote TEXT;\n'));
+  make('renamed', v1, migration('0005_source.sql', "UPDATE Source SET sourceName = sourceName || '.' WHERE sourceAbbrev = 'HB';\n"));
+  set('itemColumn', 'itemColumn');
+  set('renamed', 'renamed');
   set('main', 'next');
   set('breaking', 'breaking');
   set('touches', 'touches');
@@ -438,7 +446,7 @@ describe('a database that is not what a rollout can load', () => {
        UPDATE Rarity SET rarityName = 'Common' WHERE raritySlug = 'uncommon'`,
       { allowed: { drift: true } },
     );
-    oneStop(result, /A load of v1\.[\d.]+ into a copy of the database fails: .*\(UNIQUE\)/);
+    oneStop(result, /A load of v1\.[\d.]+ into a copy of the database fails: .*\(UNIQUE\), in the table Rarity\./);
     assert.equal(result.chosen, undefined);
   });
 });
@@ -504,6 +512,119 @@ describe('apply', () => {
     noMarker(run.said);
   });
 
+  test('the same release written as loaded once more after the plan: that is another plan', async () => {
+    const d1 = fakeD1(base);
+    const version = releases.next.version;
+    const { digest } = await plan(options(d1, version));
+    d1.db.exec(
+      'INSERT INTO DataRelease (version, state, dataSha256, rowsExpected, rowsFound) ' +
+        'SELECT version, state, dataSha256, rowsExpected, rowsFound FROM DataRelease',
+    );
+    await stopped(apply(options(d1, version, { approved: digest })), /not the one that was approved/);
+  });
+
+  test('a release whose files changed after the plan: that is another plan', async () => {
+    const d1 = fakeD1(base);
+    const version = releases.next.version;
+    const { digest } = await plan(options(d1, version));
+    const dir = mkdtempSync(join(tmp, 'files-'));
+    symlinkSync(releases.v1.dir, join(dir, 'v1.0.0'));
+    cpSync(releases.next.dir, join(dir, version), { recursive: true });
+    const manifest = JSON.parse(readFileSync(join(dir, version, 'manifest.json'), 'utf8'));
+    writeFileSync(join(dir, version, 'changes.md'), 'another list');
+    manifest.files['changes.md'] = sha256('another list');
+    writeFileSync(join(dir, version, 'manifest.json'), JSON.stringify(manifest));
+    const run = { ...options(d1, version, { approved: digest }), source: folderReleases(dir) };
+    await stopped(apply(run), /not the one that was approved/);
+    assert.ok(!d1.calls.includes('load'));
+  });
+
+  // The approval holds to the rows that go or are written over, as they are, and not only to how many there are.
+  const spell = (text) => `UPDATE Spell SET spellDescription = '${MARKER} ${text}' WHERE spellSlug = 'fireball'`;
+  const trick = `featureSlug = '${MARKER}-trick'`;
+  const other = `DELETE FROM ClassFeature WHERE ${trick}; ${MY_FEATURE.replaceAll('-trick', '-other')}`;
+  const again = `UPDATE ClassFeature SET featureDescription = '${MARKER} new' WHERE ${trick}`;
+  const oneRow = { drift: true, removed: 1 };
+  for (const [what, first, then, allowed] of [
+    ['a row of yours swapped for another', MY_FEATURE, other, oneRow],
+    ['a row of yours written again', MY_FEATURE, again, oneRow],
+    ['a value changed by hand and then changed once more', spell('one'), spell('two'), { drift: true }],
+  ]) {
+    test(`${what} after the plan: nothing is written`, async () => {
+      const d1 = fakeD1(base);
+      d1.db.exec(first);
+      const version = releases.next.version;
+      const planned = await plan(options(d1, version, { allowed }));
+      assert.deepEqual(planned.stops, []);
+      d1.db.exec(then);
+      const kept = dump(d1.db, ['ClassFeature', 'Spell', 'DataRelease']);
+      const run = options(d1, version, { approved: planned.digest, allowed });
+      await stopped(apply(run), /not the one that was approved/);
+      assert.equal(dump(d1.db, ['ClassFeature', 'Spell', 'DataRelease']), kept);
+      noMarker(run.said);
+    });
+  }
+
+  test('the digest is the same with the same key only; without one, every run has its own', async () => {
+    const d1 = fakeD1(base);
+    d1.db.exec(MY_FEATURE);
+    const digest = async (planKey) =>
+      (await plan(options(d1, releases.next.version, { allowed: oneRow, planKey }))).digest;
+    assert.equal(await digest(KEY), await digest(KEY));
+    assert.notEqual(await digest(KEY), await digest(`${KEY}.`));
+    assert.notEqual(await digest(undefined), await digest(undefined));
+  });
+
+  test('an answer that was cut off is noticed', () => {
+    const db = { query: () => [[{ n: 2 }], [{ spellID: 1 }]] };
+    assert.throws(
+      () => readRows(db, ['Spell']),
+      (err) => err instanceof Stop && /Reading Spell: not every row came back/.test(err.message),
+    );
+  });
+
+  test('a migration that the database has not run goes through the guard', async () => {
+    const d1 = fakeD1(base);
+    const version = releases.itemColumn.version;
+    await stopped(plan(options(d1, version, { source: 'itemColumn' })), /the guard refuses [\s\S]*0005_item\.sql/);
+  });
+
+  test('a row that no release names, changed by a migration, is counted in the plan', async () => {
+    const d1 = fakeD1(base);
+    d1.db.exec(MY_SOURCE);
+    const result = await plan(options(d1, releases.renamed.version, { source: 'renamed' }));
+    assert.match(result.report, /^- Source: 1 more row that changes and that no release names$/m);
+    noMarker(result.report);
+  });
+
+  test('a long list of changes is cut, and says so', async () => {
+    const d1 = fakeD1(base);
+    for (const [table, column] of [
+      ['Spell', 'spellDescription'],
+      ['MonsterAction', 'actionDescription'],
+      ['ClassFeature', 'featureDescription'],
+      ['Equipment', 'equipmentDescription'],
+    ]) {
+      d1.db.exec(`UPDATE ${table} SET ${column} = '${'x '.repeat(500)}'`);
+    }
+    const result = await plan(options(d1, releases.next.version, { allowed: { drift: true } }));
+    assert.match(result.report, /\(Cut here\./);
+    assert.ok(result.report.length < 420_000, `${result.report.length}`);
+  });
+
+  test('the database cannot be read back after the load: it says that the load ran', async () => {
+    const d1 = fakeD1(base);
+    d1.hooks.after = (kind) => {
+      if (kind !== 'load') return;
+      d1.hooks.before = () => {
+        throw new Error(`fetch failed ${MARKER}`);
+      };
+    };
+    const run = options(d1, releases.next.version);
+    await stopped(apply(run), /^the load ran, but the database could not be read back.*no connection to Cloudflare/);
+    assert.ok(!run.said.some((s) => s.includes('is live')));
+  });
+
   const failing = (kind, message) => {
     const d1 = fakeD1(base);
     d1.hooks.before = (k) => {
@@ -525,7 +646,8 @@ describe('apply', () => {
   test('the load fails: only the kind of the error is said, and the next run ends right', async () => {
     const d1 = failing('load', words);
     const version = releases.next.version;
-    await stopped(apply(options(d1, version)), /The load failed: two rows would have the same key \(UNIQUE\)\./);
+    const said = /The load failed: .*\(UNIQUE\)\. The database holds either the old or the new rows\. Start the rollout/;
+    await stopped(apply(options(d1, version)), said);
     assert.deepEqual(marker(d1.db), { version, state: 'loading' });
     delete d1.hooks.before;
     await apply(options(d1, version));
@@ -543,6 +665,25 @@ describe('apply', () => {
       await stopped(apply(run), /the database differs from v1\.[\d.]+: .*Roll out v1\.0\.0, the version before\./);
       assert.ok(!run.said.some((s) => s.includes('is live')));
       noMarker(run.said);
+    }
+  });
+
+  test('after the load a link points to something else, or nowhere, while the item rows count the same', async () => {
+    for (const [sql, said] of [
+      [
+        "UPDATE Rarity SET raritySlug = raritySlug || '-x' WHERE rarityID = (SELECT rarityID FROM Item WHERE itemID = 2)",
+        /0 tables with other counts, 0 links point nowhere, [1-9]\d* to something else \(the plan said 0\)/,
+      ],
+      [
+        'PRAGMA foreign_keys = OFF; UPDATE Item SET rarityID = rarityID + 1000 WHERE itemID = 2; ' +
+          'UPDATE Item SET rarityID = rarityID - 1000 WHERE itemID = 3; PRAGMA foreign_keys = ON',
+        /0 tables with other counts, 2 links point nowhere, 0 to something else/,
+      ],
+    ]) {
+      const d1 = fakeD1(base);
+      d1.db.exec(items);
+      d1.hooks.after = (kind, db) => kind === 'load' && db.exec(sql);
+      await stopped(apply(options(d1, releases.next.version)), said);
     }
   });
 
@@ -662,20 +803,26 @@ describe('what the items point to', () => {
 
 describe('the command line', () => {
   // A stand-in for npx and gh: nothing here can reach a real wrangler, whatever the command line lets through.
-  function cli(args, env = {}, npx = 'exit 1') {
+  function cli(args, env = {}, npx = 'exit 1', gh = 'exit 1') {
     const bin = mkdtempSync(join(tmp, 'bin-'));
     const called = join(bin, 'called');
-    writeFileSync(join(bin, 'npx'), `#!/bin/sh\ntouch "${called}"\n${npx}\n`);
-    writeFileSync(join(bin, 'gh'), `#!/bin/sh\ntouch "${called}"\nexit 1\n`);
+    const program = (name, then) =>
+      writeFileSync(join(bin, name), `#!/bin/sh\ntouch "${called}"\nenv > "${join(bin, `${name}.env`)}"\n${then}\n`);
+    program('npx', npx);
+    program('gh', gh);
     for (const name of ['npx', 'gh']) chmodSync(join(bin, name), 0o755);
     const clean = Object.fromEntries(
-      Object.entries(process.env).filter(([n]) => !/^(CI$|GITHUB_|CLOUDFLARE_)/.test(n)),
+      Object.entries(process.env).filter(([n]) => !/^(CI$|GITHUB_|CLOUDFLARE_|GH_|PLAN_)/.test(n)),
     );
     const done = spawnSync(process.execPath, ['--no-warnings', join(root, 'tools/rollout.mjs'), ...args], {
       env: { ...clean, PATH: `${bin}${delimiter}${process.env.PATH}`, ...env },
       encoding: 'utf8',
     });
-    return { ...done, out: done.stdout + done.stderr, called: existsSync(called) };
+    const given = (name) => {
+      const file = join(bin, `${name}.env`);
+      return existsSync(file) ? readFileSync(file, 'utf8') : null; // null: not called
+    };
+    return { ...done, out: done.stdout + done.stderr, called: existsSync(called), given };
   }
 
   test('what it refuses, it refuses before it calls anything', () => {
@@ -692,12 +839,41 @@ describe('the command line', () => {
       [['plan', 'v1.0.0', '--target', 'production', '--local', 'x', '--accept-removed=-1'], /is a number/],
       [['load', 'v1.0.0', '--target', 'production', '--local', 'x'], /use: plan/],
       [['plan', 'v1.0.0', '--target', 'dev', '--local', 'x'], /production or staging/],
+      [['plan', 'v1.0.0', '--target', 'production', '--local', 'x'], /PLAN_KEY is missing/, { GITHUB_ACTIONS: 'true' }],
+      [
+        ['plan', 'v1.0.0', '--target', 'production', '--remote'],
+        /PLAN_KEY is missing or shorter than 32/,
+        { GITHUB_ACTIONS: 'true', PLAN_KEY: KEY.slice(1) },
+      ],
     ]) {
       const run = cli(args, env);
       assert.equal(run.status, 1, run.out);
       assert.match(run.out, message);
       assert.equal(run.called, false, args.join(' '));
     }
+  });
+
+  test('no load without the approval and no plan without a reviewer: GitHub is asked before wrangler', () => {
+    const env = { GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '7', GITHUB_RUN_ATTEMPT: '1', PLAN_KEY: KEY };
+    for (const [args, message] of [
+      [['apply', 'v1.0.0', '--target', 'production', '--remote', '--approved', 'x'], /records no approval/],
+      [['plan', 'v1.0.0', '--target', 'production', '--remote'], /does not ask for a reviewer/],
+    ]) {
+      const run = cli(args, env, 'exit 1', "echo '[]'");
+      assert.equal(run.status, 1, run.out);
+      assert.match(run.out, message);
+      assert.equal(run.given('npx'), null, args.join(' '));
+    }
+  });
+
+  test('the token of Cloudflare goes to wrangler only, and the key to no other program', () => {
+    const env = { CLOUDFLARE_API_TOKEN: 'cf-token', PLAN_KEY: KEY };
+    const local = ['plan', 'v1.0.0', '--target', 'production', '--local', 'x', '--releases', sets.main];
+    const wrangled = cli(local, env).given('npx');
+    assert.match(wrangled, /^CLOUDFLARE_API_TOKEN=cf-token$/m);
+    assert.doesNotMatch(wrangled, /PLAN_KEY/);
+    const asked = cli(['plan', 'v1.0.0', '--target', 'production', '--remote'], env).given('gh');
+    assert.doesNotMatch(asked, /PLAN_KEY|CLOUDFLARE/);
   });
 
   test('a stop gives exit code 1 and no digest; an error nobody expected shows no text', () => {
@@ -720,34 +896,159 @@ describe('the command line', () => {
   });
 });
 
-describe('the releases on GitHub', () => {
-  const FAKE_GH = `#!/usr/bin/env node
+// gh as far as the rollout asks it; its answers are in the file that FAKE_GH names.
+const FAKE_GH = `#!/usr/bin/env node
 const fs = require('node:fs');
 const state = JSON.parse(fs.readFileSync(process.env.FAKE_GH, 'utf8'));
-const [a, b, tag] = process.argv.slice(2);
+const [a, b] = process.argv.slice(2);
 if (state.fail) { process.stderr.write('HTTP 502'); process.exit(1); }
-if (a === 'api') process.stdout.write(JSON.stringify({ immutable: state.immutable }));
-if (b === 'list') process.stdout.write(JSON.stringify(state.releases));
+const say = (v) => process.stdout.write(JSON.stringify(v));
+if (a === 'api') {
+  if (b.includes('/environments/')) say(state.environment);
+  else if (b.endsWith('/actions/runs/7/approvals')) say(state.approvals);
+  else say({ immutable: state.immutable });
+}
+if (b === 'list') say(state.releases);
 if (b === 'download') fs.cpSync(state.files, process.argv[process.argv.indexOf('--dir') + 1], { recursive: true });
 `;
+
+/** Puts that gh first on PATH. `say` sets its answers, `restore` takes it away again. */
+function fakeGh() {
+  const dir = mkdtempSync(join(tmp, 'gh-'));
+  writeFileSync(join(dir, 'gh'), FAKE_GH);
+  chmodSync(join(dir, 'gh'), 0o755);
+  const file = join(dir, 'state.json');
+  const path = process.env.PATH;
+  process.env.PATH = `${dir}${delimiter}${path}`;
+  process.env.FAKE_GH = file;
+  return {
+    say: (state) => writeFileSync(file, JSON.stringify(state)),
+    restore() {
+      process.env.PATH = path;
+      delete process.env.FAKE_GH;
+    },
+  };
+}
+
+describe('the approval of a live database', () => {
+  const rules = (...types) => ({ protection_rules: types.map((type) => ({ type })) });
+  const RULE = rules('branch_policy', 'required_reviewers');
+  const review = (name = 'production', state = 'approved') => [{ state, environments: [{ name }], user: { login: 'x' } }];
+  const ACTIONS = { GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '7', GITHUB_RUN_ATTEMPT: '1' };
+  let gh;
+  let saved;
+  before(() => {
+    saved = Object.keys(ACTIONS).map((name) => [name, process.env[name]]);
+    gh = fakeGh();
+  });
+  beforeEach(() => Object.assign(process.env, ACTIONS));
+  after(() => {
+    gh.restore();
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  const live = (more) => {
+    const d1 = fakeD1(base);
+    return { d1, run: options(d1, releases.next.version, { remote: true, ...more }) };
+  };
+  // Not even read, so nothing is written: no migration, no row in DataRelease, no load.
+  const refused = async (call, pattern) => {
+    const { d1, run } = live();
+    await stopped(call(run), pattern);
+    assert.deepEqual(d1.calls, []);
+  };
+
+  test('approved for the environment of the target: it loads', async () => {
+    for (const name of ['production', 'Production']) {
+      gh.say({ environment: RULE, approvals: review(name) });
+      const { d1, run } = live();
+      await apply(run);
+      assert.equal(marker(d1.db).version, releases.next.version);
+    }
+  });
+
+  test('no approval, one of another environment, a no, or an answer that cannot be read: nothing is touched', async () => {
+    for (const approvals of [
+      [],
+      review('staging'),
+      review('live-read'),
+      review('production', 'rejected'),
+      [{ state: 'approved' }],
+      { message: 'Not Found' },
+      null,
+    ]) {
+      gh.say({ environment: RULE, approvals });
+      await refused(apply, /records no approval of this run for the environment production\..*Save protection rules/);
+    }
+    gh.say({ fail: true });
+    await refused(apply, /GitHub did not answer.*Nothing changed\..*Save protection rules/s);
+  });
+
+  test('a run that was started a second time', async () => {
+    gh.say({ environment: RULE, approvals: review() });
+    for (const attempt of ['2', '']) {
+      process.env.GITHUB_RUN_ATTEMPT = attempt;
+      await refused(apply, /started a second time.*Start a new run\./);
+    }
+  });
+
+  test('plan stops when the environment asks for no reviewer', async () => {
+    for (const environment of [rules('branch_policy', 'wait_timer'), rules(), {}, null]) {
+      gh.say({ environment });
+      await refused(plan, /environment production does not ask for a reviewer.*Save protection rules/);
+    }
+    gh.say({ fail: true });
+    await refused(plan, /GitHub did not answer.*Save protection rules/s);
+  });
+});
+
+describe('the rollout workflow', () => {
+  // Read as text, without its comments: what must not get lost in it is a handful of lines.
+  const yml = () =>
+    readFileSync(join(root, '.github/workflows/rollout.yml'), 'utf8').replace(/^ *#.*\n/gm, '').replace(/ +#.*$/gm, '');
+  const permissions = (text) =>
+    [...text.matchAll(/^( *)permissions:.*\n((?:\1  .*\n)*)/gm)].map((found) => found[2].trim().split(/\n */));
+
+  test('both jobs keep their environment and read only, and secrets are given to the one step that asks', () => {
+    const [top, jobs] = yml().split(/^jobs:\n/m);
+    const [, planJob, applyJob] = jobs.split(/^  (?:plan|apply):\n/m);
+    assert.match(planJob, /^    environment: live-read$/m);
+    assert.match(applyJob, /^    environment:\n      name: \$\{\{ inputs\.target \}\}$/m);
+    assert.deepEqual(permissions(top), [['contents: read']]);
+    for (const job of [planJob, applyJob]) {
+      assert.deepEqual(permissions(job), [['contents: read', 'actions: read']]);
+    }
+    assert.doesNotMatch(top, /secrets|^env:/m);
+    // The env of a step, ten spaces in: so the token that edits comes with the environment of apply, and nowhere else.
+    for (const job of [planJob, applyJob]) {
+      assert.deepEqual(
+        job.match(/^.*secrets.*$/gm),
+        ['PLAN_KEY', 'CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID'].map(
+          (name) => `          ${name}: \${{ secrets.${name} }}`,
+        ),
+      );
+    }
+  });
+});
+
+describe('the releases on GitHub', () => {
   let repo;
-  let path;
+  let gh;
   let commits;
   const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
   const state = (more) =>
-    writeFileSync(
-      process.env.FAKE_GH,
-      JSON.stringify({
-        immutable: true,
-        files: releases.v1.dir,
-        releases: [
-          { tagName: 'v1.0.0', isDraft: false, isPrerelease: false },
-          { tagName: 'v1.1.0', isDraft: true, isPrerelease: false },
-          { tagName: 'v1.2.0', isDraft: false, isPrerelease: true },
-        ],
-        ...more,
-      }),
-    );
+    gh.say({
+      immutable: true,
+      files: releases.v1.dir,
+      releases: [
+        { tagName: 'v1.0.0', isDraft: false, isPrerelease: false },
+        { tagName: 'v1.1.0', isDraft: true, isPrerelease: false },
+        { tagName: 'v1.2.0', isDraft: false, isPrerelease: true },
+      ],
+      ...more,
+    });
   const source = () => githubReleases(mkdtempSync(join(tmp, 'dl-')), { repo, main: 'main' });
 
   before(() => {
@@ -761,16 +1062,9 @@ if (b === 'download') fs.cpSync(state.files, process.argv[process.argv.indexOf('
     const main = commit('one');
     git('checkout', '-q', '-b', 'side');
     commits = { main, side: commit('two') };
-    writeFileSync(join(dir, 'gh'), FAKE_GH);
-    chmodSync(join(dir, 'gh'), 0o755);
-    path = process.env.PATH;
-    process.env.PATH = `${dir}${delimiter}${path}`;
-    process.env.FAKE_GH = join(dir, 'state.json');
+    gh = fakeGh();
   });
-  after(() => {
-    process.env.PATH = path;
-    delete process.env.FAKE_GH;
-  });
+  after(() => gh.restore());
 
   // The release of the repository as made above, its manifest naming `commit`.
   const files = (commit) => {
@@ -822,6 +1116,7 @@ test('a local D1: empty, v1.0.0, the next one, back again, and the items untouch
   const env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([n]) => !/^(GITHUB_|CLOUDFLARE_)/.test(n))),
     GITHUB_STEP_SUMMARY: summary,
+    PLAN_KEY: KEY, // plan and apply --approved give the same digest only with the same key
     WRANGLER_SEND_METRICS: 'false',
   };
   const rollout = (command, version, ...more) => {

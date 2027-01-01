@@ -1,7 +1,8 @@
 # Puts a release into a live database, or stops with nothing changed. Started by hand only: docs/rollout.md says how.
 #
-# `plan` reads the database and says what the load would change. `apply` waits for the one approval, plans again, and goes
-# on only when that gives the same plan. The logs of this repository are public: tools/rollout.mjs prints no row of yours.
+# `plan` reads the database and says what the load would change. `apply` waits for the one approval, asks GitHub that it
+# was given, plans again, and goes on only when that gives the same plan and the same rows that go. The logs of this
+# repository are public: tools/rollout.mjs prints no row of yours.
 name: Rollout
 run-name: Rollout ${{ inputs.version }} into ${{ inputs.target }}
 on:
@@ -44,6 +45,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: live-read # the token that only reads
+    permissions:
+      contents: read
+      actions: read # to see that the environment of the target asks for a reviewer
     outputs:
       digest: ${{ steps.plan.outputs.digest }}
     steps:
@@ -70,6 +74,7 @@ jobs:
           ITEMS_EXPORTED: ${{ inputs.items_exported }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PLAN_KEY: ${{ secrets.PLAN_KEY }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: >-
@@ -85,6 +90,9 @@ jobs:
     environment:
       name: ${{ inputs.target }}
       url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ inputs.version }}
+    permissions:
+      contents: read
+      actions: read # to ask whether this run was approved
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,6 +117,7 @@ jobs:
           APPROVED: ${{ needs.plan.outputs.digest }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PLAN_KEY: ${{ secrets.PLAN_KEY }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: >-
