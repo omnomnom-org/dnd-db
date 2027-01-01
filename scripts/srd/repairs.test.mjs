@@ -1,7 +1,7 @@
 // node --test scripts/srd/repairs.test.mjs (part of npm run srd:check)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { repairSpells } from './repairs.mjs';
+import { repairSpells, speciesTraits } from './repairs.mjs';
 
 const spell = (fields) => ({
   index: 'a-spell',
@@ -63,4 +63,38 @@ test('stops at a hand fix the source no longer needs', () => {
 
 test('stops at a hand fix for a spell the source no longer has', () => {
   assert.throws(() => repairSpells([], [hand]), /no longer needs .* a-spell material/);
+});
+
+const trait = (index, name, species) => ({ index, name, species, description: 'Text.' });
+const source = {
+  species: [{ index: 'orc', traits: [{ index: 'sight' }] }],
+  subspecies: [{ index: 'drow', traits: [{ index: 'sight' }, { index: 'fire' }] }],
+  traits: [
+    trait('sight', 'Darkvision', [{ index: 'orc' }]),
+    trait('fire', 'Breath Weapon: Fire', [{ index: 'orc' }]),
+  ],
+};
+const added = { species: 'orc', trait: 'Breath Weapon', like: 'fire', text: 'Text.', reason: 'x' };
+
+test('keeps a trait the species shares with a subspecies, not one of the subspecies alone', () => {
+  const rows = speciesTraits(source, []);
+  assert.deepEqual(
+    rows.map((r) => r.name),
+    ['Darkvision'],
+  );
+});
+
+test('adds the traits typed in by hand', () => {
+  const rows = speciesTraits(source, [added]);
+  assert.deepEqual(rows.at(-1), {
+    species: 'orc',
+    name: 'Breath Weapon',
+    description: 'Text.',
+    sortOrder: 2,
+  });
+});
+
+test('stops at a hand-made trait the source now has', () => {
+  const there = { ...added, trait: 'Darkvision' };
+  assert.throws(() => speciesTraits(source, [there]), /no longer needs .* orc Darkvision/);
 });

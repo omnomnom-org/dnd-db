@@ -18,7 +18,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mergeMonsters } from './merge-monsters.mjs';
-import { repairSpells } from './repairs.mjs';
+import { repairSpells, speciesTraits } from './repairs.mjs';
 
 const PINNED_COMMIT = '05c109ea1f6b5445960b645ded48ad9c6a8df7b0';
 const DATA_SUBDIR = 'packages/5e-database/src/2024/en';
@@ -941,16 +941,14 @@ const PROFICIENCY_REMOVALS = { rogue: ['longswords'] };
 
   // Traits that belong to a subspecies are folded into its SpeciesOption row.
   const traitByIndex = new Map(traits.map((t) => [t.index, t]));
-  for (const t of traits.filter((t) => !t.subspecies)) {
-    t.species.forEach((sp) =>
-      L.push(
-        insert('SpeciesTrait', {
-          speciesID: speciesRef(sp.index),
-          speciesTraitName: t.name,
-          speciesTraitDescription: text(t.description),
-          sortOrder: traits.indexOf(t) + 1,
-        }),
-      ),
+  for (const t of speciesTraits({ species, subspecies, traits })) {
+    L.push(
+      insert('SpeciesTrait', {
+        speciesID: speciesRef(t.species),
+        speciesTraitName: t.name,
+        speciesTraitDescription: t.description,
+        sortOrder: t.sortOrder,
+      }),
     );
   }
   for (const o of subspecies) {

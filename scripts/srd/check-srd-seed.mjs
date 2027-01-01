@@ -238,6 +238,33 @@ for (const spell of db.prepare('SELECT * FROM Spell ORDER BY spellSlug').all()) 
   }
 }
 
+// The traits of each species, without those of its options.
+const SPECIES_TRAITS = {
+  dragonborn: [
+    'Breath Weapon',
+    'Damage Resistance',
+    'Darkvision (60 ft.)',
+    'Draconic Ancestry',
+    'Draconic Flight',
+  ],
+  dwarf: ['Darkvision (120 ft.)', 'Dwarven Resilience', 'Dwarven Toughness', 'Stonecunning'],
+  elf: ['Darkvision (60 ft.)', 'Elven Lineage', 'Fey Ancestry', 'Keen Senses', 'Trance'],
+  gnome: ['Darkvision (60 ft.)', 'Gnomish Cunning', 'Gnomish Lineage'],
+  goliath: ['Giant Ancestry', 'Large Form', 'Powerful Build'],
+  halfling: ['Brave', 'Halfling Nimbleness', 'Luck', 'Naturally Stealthy'],
+  human: ['Resourceful', 'Skillful', 'Versatile'],
+  orc: ['Adrenaline Rush', 'Darkvision (120 ft.)', 'Relentless Endurance'],
+  tiefling: ['Darkvision (60 ft.)', 'Fiendish Legacy', 'Otherworldly Presence'],
+};
+const traitsOf = db.prepare(`SELECT t.speciesTraitName AS name FROM SpeciesTrait t
+  JOIN Species s USING (speciesID) WHERE s.speciesSlug = ? ORDER BY name`);
+for (const [species, expected] of Object.entries(SPECIES_TRAITS)) {
+  const names = traitsOf.all(species).map((r) => r.name);
+  if (names.join() !== expected.join()) {
+    failures.push(`${species} has the traits ${names.join(', ')}`);
+  }
+}
+
 for (const t of tables.filter((t) => first[t].length)) {
   console.log(`${t.padEnd(24)} ${first[t].length}`);
 }

@@ -21,7 +21,8 @@ const description = (spell, reason, faulty, ...lines) => ({
   reason,
 });
 
-// A spell entry replaces what `faulty` matches in that field.
+// A spell entry replaces what `faulty` matches in that field. A trait entry adds a species trait
+// the source has only once per Draconic Ancestor; `like` names one of those, for its place.
 const HAND_FIXES = [
   material('arcane-lock', /^\(/, ''),
   material('arcane-sword', /^\(/, ''),
@@ -170,6 +171,23 @@ const HAND_FIXES = [
     'Garment or other possession | -4',
     'Body part, lock of hair, or bit of nail | -10',
   ),
+  {
+    species: 'dragonborn',
+    trait: 'Breath Weapon',
+    like: 'draconic-breath-weapon-acid',
+    reason: 'the source has it only per Draconic Ancestor',
+    text: [
+      'When you take the Attack action on your turn, you can replace one of your attacks with an exhalation of magical energy in either a 15-foot Cone or a 30-foot Line that is 5 feet wide (choose the shape each time). Each creature in that area must make a Dexterity saving throw (DC 8 plus your Constitution modifier and Proficiency Bonus). On a failed save, a creature takes 1d10 damage of the type determined by your Draconic Ancestry trait. On a successful save, a creature takes half as much damage. This damage increases by 1d10 when you reach character levels 5 (2d10), 11 (3d10), and 17 (4d10).',
+      'You can use this Breath Weapon a number of times equal to your Proficiency Bonus, and you regain all expended uses when you finish a Long Rest.',
+    ].join('\n'),
+  },
+  {
+    species: 'dragonborn',
+    trait: 'Damage Resistance',
+    like: 'draconic-damage-resistance-acid',
+    reason: 'the source has it only per Draconic Ancestor',
+    text: 'You have Resistance to the damage type determined by your Draconic Ancestry trait.',
+  },
 ];
 
 // 'Touch Component: V, S' is a range and its components, which the source left in one field.
@@ -225,4 +243,31 @@ export function repairSpells(source, fixes = HAND_FIXES) {
   const lost = fixes.find((f) => f.spell && !known.has(f.spell));
   if (lost) throw noLongerNeeded(`${lost.spell} ${lost.field}`, lost.reason);
   return source.map((s) => splitUpgrade(splitDuration(splitRange(applyHandFixes(s, fixes)))));
+}
+
+// The rows of SpeciesTrait. A species has the traits it lists, and those naming it that no
+// subspecies lists: those of a subspecies are part of its SpeciesOption row.
+export function speciesTraits({ species, subspecies, traits }, fixes = HAND_FIXES) {
+  const listed = new Map(species.map((s) => [s.index, new Set(s.traits.map((t) => t.index))]));
+  const ofOptions = new Set(subspecies.flatMap((o) => o.traits.map((t) => t.index)));
+  const has = (slug, trait) => listed.get(slug).has(trait) || !ofOptions.has(trait);
+  const rows = traits.flatMap((t, i) =>
+    (t.species ?? [])
+      .filter((s) => has(s.index, t.index))
+      .map((s) => ({
+        species: s.index,
+        name: t.name,
+        description: asText(t.description),
+        sortOrder: i + 1,
+      })),
+  );
+  const added = fixes
+    .filter((f) => f.species)
+    .map((f) => {
+      const like = traits.findIndex((t) => t.index === f.like);
+      const there = rows.some((r) => r.species === f.species && r.name === f.trait);
+      if (like < 0 || there) throw noLongerNeeded(`${f.species} ${f.trait}`, f.reason);
+      return { species: f.species, name: f.trait, description: f.text, sortOrder: like + 1 };
+    });
+  return [...rows, ...added];
 }
