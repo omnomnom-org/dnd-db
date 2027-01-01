@@ -1,5 +1,5 @@
-// Loads docs/db/schema-draft.sql and every docs/db/seed/*.sql file into an in-memory
-// SQLite database (node:sqlite, the same engine family as D1) and checks that:
+// Loads every migrations/*.sql and seed/*.sql file into an in-memory SQLite database
+// (node:sqlite, the same engine family as D1), with a few made-up Item rows, and checks that:
 //   * every statement runs, with foreign keys enforced,
 //   * PRAGMA foreign_key_check finds nothing,
 //   * running all seeds a second time changes no table's row count (idempotent),
@@ -13,23 +13,24 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const dbDir = join(root, 'docs/db');
-const seedDir = join(dbDir, 'seed');
-const seeds = readdirSync(seedDir)
-  .filter((f) => f.endsWith('.sql'))
-  .sort();
+const migrationDir = join(root, 'migrations');
+const seedDir = join(root, 'seed');
+const sqlFiles = (dir) =>
+  readdirSync(dir)
+    .filter((f) => f.endsWith('.sql'))
+    .sort();
+const seeds = sqlFiles(seedDir);
 
 const db = new DatabaseSync(':memory:');
 db.exec('PRAGMA foreign_keys = ON');
-// Stand-in for the Item table that already exists in D1 (see src/app/core/items).
-db.exec(`CREATE TABLE Item (
-  itemID INTEGER PRIMARY KEY, itemName TEXT NOT NULL, itemRarity TEXT, itemCost REAL,
-  itemType TEXT, itemRestrictions TEXT, itemAttunement TEXT, itemSource TEXT, itemUrl TEXT,
-  itemVisualDesc TEXT, itemShopkeeperDesc TEXT, active INTEGER NOT NULL DEFAULT 1,
-  itemDescription TEXT, itemDescriptionSource TEXT)`);
-db.exec(`INSERT INTO Item (itemName, itemDescriptionSource) VALUES
-  ('Bag of Holding', 'SRD 5.2.1, CC-BY-4.0'), ('Ammunition', NULL), ('Staff of the Magi', NULL)`);
-db.exec(readFileSync(join(dbDir, 'schema-draft.sql'), 'utf8'));
+for (const file of sqlFiles(migrationDir)) {
+  db.exec(readFileSync(join(migrationDir, file), 'utf8'));
+}
+// Made-up rows, so that 07-items-backfill.sql has something to fill. itemID does not count
+// up by itself (see 0001), so each row brings its own.
+db.exec(`INSERT INTO Item (itemID, itemName, itemDescriptionSource) VALUES
+  (1, 'Bag of Holding', 'SRD 5.2.1, CC-BY-4.0'), (2, 'Ammunition', NULL),
+  (3, 'Staff of the Magi', NULL)`);
 
 const tables = db
   .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")

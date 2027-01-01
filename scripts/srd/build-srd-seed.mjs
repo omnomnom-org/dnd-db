@@ -1,10 +1,12 @@
-// Builds seed SQL for the draft game-data schema (docs/db/schema-draft.sql) from the
+// Builds seed SQL for the game-data tables (migrations/0003_game_data_tables.sql) from the
 // 2024 SRD ("5.5e") JSON in 5e-bits/5e-srd-api (packages/5e-database/src/2024/en), plus
 // extra-monsters.json beside this script.
 //
 //   git clone https://github.com/5e-bits/5e-srd-api <dir>
 //   git -C <dir> checkout <PINNED_COMMIT>
-//   node scripts/srd/build-srd-seed.mjs <dir> [outDir]      (outDir: docs/db/seed)
+//   node scripts/srd/build-srd-seed.mjs <dir> [outDir]      (outDir: seed)
+//
+// A checkout at another commit is refused.
 //
 // Every file is idempotent: parent rows are upserted on their slug or natural key, so
 // their IDs survive a re-run, and child rows are deleted and re-inserted. Foreign keys
@@ -28,7 +30,7 @@ if (!checkout) {
   process.exit(1);
 }
 const dataDir = join(checkout, DATA_SUBDIR);
-const outDir = resolve(outArg ?? join(root, 'docs/db/seed'));
+const outDir = resolve(outArg ?? join(root, 'seed'));
 
 let commit = 'unknown';
 try {
@@ -37,7 +39,9 @@ try {
   // Not a git checkout (e.g. a tarball); the header just says "unknown".
 }
 if (commit !== PINNED_COMMIT) {
-  console.warn(`warning: data is at ${commit}, the script was checked against ${PINNED_COMMIT}`);
+  // The generator, the extra monsters and the row counts were checked against that one commit.
+  console.error(`error: data is at ${commit}, the script was checked against ${PINNED_COMMIT}`);
+  process.exit(1);
 }
 
 // Every record must be a 2024 (SRD 5.2.x, "5.5e") record; the same repo also ships
@@ -1309,6 +1313,7 @@ const PROFICIENCY_REMOVALS = { rogue: ['longswords'] };
   const speciesNames = new Map(species.map((s) => [s.name.toLowerCase(), s.index]));
   const variantChildren = new Set(magicItems.flatMap((i) => i.variants.map((v) => v.index)));
 
+  // 'schema-draft.sql' is migration 0003 today. The words are part of the bytes of the seed.
   L.push(
     '-- Run after schema-draft.sql has added the new Item columns. Rows are matched by',
     '-- name (case-insensitive) and only rows with no itemSlug yet are claimed, so manual',
