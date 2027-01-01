@@ -828,7 +828,8 @@ const PROFICIENCY_REMOVALS = { rogue: ['longswords'] };
   );
   for (const s of spells) {
     const material = s.material ?? null;
-    const cost = material ? /worth\s+(?:at least\s+)?([\d,]+)\+?\s*GP/i.exec(material) : null;
+    // The first price the material names: 'worth 1,500+ GP', 'one 150+ GP black onyx stone'.
+    const cost = material ? /(\d[\d,]*)\+?\s*GP/i.exec(material) : null;
     L.push(
       upsert(
         'Spell',

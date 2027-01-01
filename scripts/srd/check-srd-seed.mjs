@@ -190,6 +190,12 @@ const breaksOff = (s) => {
   return !last.endsWith('.') && !last.includes(' | ') && !OPEN_ENDS.has(s.spellSlug);
 };
 
+// '1,500+ GP', with or without 'worth' before it.
+const firstPrice = (material) => {
+  const price = /(\d[\d,]*)\+? GP/.exec(material);
+  return price ? Number(price[1].replaceAll(',', '')) : null;
+};
+
 const SPELL_RULES = [
   ['has no component', (s) => !s.spellVerbal && !s.spellSomatic && s.spellMaterial === null],
   [
@@ -216,8 +222,8 @@ const SPELL_RULES = [
       ),
   ],
   [
-    'names a price in its material and has no cost',
-    (s) => /worth.*GP/.test(s.spellMaterial) && s.spellMaterialCostGp === null,
+    'has a cost that is not the first price in its material',
+    (s) => s.spellMaterialCostGp !== firstPrice(s.spellMaterial ?? ''),
   ],
   [
     'has a table with rows missing or rows of another spell',
