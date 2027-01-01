@@ -151,9 +151,19 @@ const TABLE_ROWS = {
     'Gems',
     'Adamantine or mithral',
   ],
-  'divine-word': ['Divine Word Effects', '0-20', '21-30', '31-40', '41-50'],
+  'divine-word': ['Hit Points', '0-20', '21-30', '31-40', '41-50'],
   'prismatic-spray': ['Prismatic Rays 1d8', '1', '2', '3', '4', '5', '6', '7', '8'],
   'prismatic-wall': ['Prismatic Layers Order', '1', '2', '3', '4', '5', '6', '7'],
+  reincarnate: ['1d10', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'],
+  teleport: [
+    'Familiarity',
+    'Permanent circle',
+    'Linked object',
+    'Very familiar',
+    'Seen casually',
+    'Viewed once or described',
+    'False destination',
+  ],
   scrying: [
     'Your Knowledge of the Target Is ...',
     'Secondhand (heard of the target)',
@@ -179,6 +189,11 @@ const hasGap = (cells) =>
       Boolean(here && before) && Number(here[1]) > 1 && Number(here[1]) !== Number(before[1]) + 1
     );
   });
+// Every row of a table has as many cells as the line of column titles above it.
+const unevenRows = (text) => {
+  const cells = text.split('\n').map((line) => line.split(' | ').length);
+  return cells.some((n, i) => n > 1 && cells[i - 1] > 1 && n !== cells[i - 1]);
+};
 // Descriptions that end without a full stop and are not a table.
 const OPEN_ENDS = new Set([
   'greater-restoration', // a bulleted list
@@ -231,6 +246,7 @@ const SPELL_RULES = [
       Object.hasOwn(TABLE_ROWS, s.spellSlug) &&
       firstColumn(s.spellDescription).join('\n') !== TABLE_ROWS[s.spellSlug].join('\n'),
   ],
+  ['has a table row with a cell lost', (s) => unevenRows(s.spellDescription)],
   ['has a gap in a numbered table', (s) => hasGap(firstColumn(s.spellDescription))],
   ['has a description that breaks off', breaksOff],
   ['has a word split in two', (s) => /[a-z]- [a-z]/.test(s.spellDescription)],
