@@ -3,17 +3,17 @@
 Status: **migration applied to production.** The class data (`03-classes.sql`) was
 checked there on 2026-12-31.
 
-- The schema is migration `0003_game_data_tables.sql` and the data is
-  `seed/srd/*.sql`, both in
-  [omnomnom-org/dnd-db-rest](https://github.com/omnomnom-org/dnd-db-rest). Its README
-  has the commands to apply them.
-- [`schema-draft.sql`](./schema-draft.sql) here is the same SQL. Keep the two
-  identical: change the migration with a new numbered migration, then copy it
-  here.
-- Seed data is generated into [`seed/`](./seed) as described under "Data
-  source" below. Copy it to `dnd-db-rest/seed/srd/` after regenerating.
-- `npm run srd:check` loads the schema and the seeds into SQLite with foreign
-  keys on, on top of a stub of today's `Item` table.
+This plan was written in dnd-app, before the tables and rows moved here. Statements
+that are no longer true are marked **Outdated**.
+
+- The schema is `migrations/0003_game_data_tables.sql` and the data is `seed/*.sql`.
+  Change the schema with a new numbered migration; an applied one is never edited.
+- Seed data is generated into [`seed/`](../seed) as described under "Data
+  source" below.
+- `npm run srd:check` applies the migrations and loads the seeds into SQLite with
+  foreign keys on, over a few made-up items.
+- The live database is still loaded by hand from dnd-db-rest; see the
+  [README](../README.md#what-this-repository-does-not-do-yet).
 
 ## What was analyzed
 
@@ -25,8 +25,12 @@ checked there on 2026-12-31.
    Rules Glossary and the Gameplay Toolbox.
 2. **The app's current data.**
    - The only table in D1 is `Item`. The `dnd-db-rest` Worker serves it at
-     `/rest/Item`, with any column usable as a filter (`functions/_lib/item-query.ts`).
-   - Several tables are hard-coded in TypeScript:
+     `/rest/Item`, with any column usable as a filter (`functions/_lib/item-query.ts`
+     in dnd-app).
+
+     **Outdated:** D1 now has the tables below beside `Item`, and the Worker serves
+     several of them read-only.
+   - Several tables are hard-coded in TypeScript, in dnd-app (`src/app/`):
      - `DENOMS` in `core/coins/coins.ts`
      - `CR_BANDS`, `MAGIC_TABLE_RARITY`, `GEM_NAMES` and `ART_NAMES` in
        `treasure-generator/hoard-tables.ts`
@@ -65,7 +69,8 @@ checked there on 2026-12-31.
 - **Read views per screen** (`SpellListView`, `MonsterListView`,
   `EquipmentListView`). The REST Worker appears to serve one table per path, so
   views let one GET return a joined list. Whether the Worker exposes views
-  is still to be confirmed (see Open decisions).
+  is still to be confirmed (see Open decisions). **Outdated:** it exposes the three
+  views.
 
 ## Table catalog (75 tables, 3 views)
 
@@ -222,10 +227,10 @@ The repo's code is MIT-licensed and the content is the SRD under CC-BY-4.0.
 5e-srd-api.
 
 `scripts/srd/build-srd-seed.mjs` turns a checkout pinned to `05c109e` into seven
-seed files in [`seed/`](./seed). `scripts/srd/check-srd-seed.mjs` loads the
-schema and the seeds into SQLite with foreign keys on, runs the seeds twice, and
-fails on any error, foreign-key violation or row-count change, or if a class table
-column that the script corrects differs from the SRD.
+seed files in [`seed/`](../seed). `scripts/srd/check-srd-seed.mjs` applies the
+migrations and loads the seeds into SQLite with foreign keys on, runs the seeds
+twice, and fails on any error, foreign-key violation or row-count change, or if a
+class table column that the script corrects differs from the SRD.
 
 The dataset lacks the SRD's Octopus. The script adds it from
 `scripts/srd/extra-monsters.json`, which holds stat blocks copied by hand from the
@@ -236,8 +241,8 @@ are not included.
 ```bash
 git clone https://github.com/5e-bits/5e-srd-api ../5e-srd-api
 git -C ../5e-srd-api checkout 05c109ea1f6b5445960b645ded48ad9c6a8df7b0
-npm run srd:seed -- ../5e-srd-api   # rewrites docs/db/seed/*.sql
-npm run srd:check                   # schema + seeds load cleanly, twice
+npm run srd:seed -- ../5e-srd-api   # rewrites seed/*.sql
+npm run srd:check                   # migrations + seeds load cleanly, twice
 ```
 
 The seeds are idempotent. Parent rows are upserted on their slug or natural
@@ -338,6 +343,9 @@ These still need the SRD text, or hand entry:
 
 ## Suggested rollout
 
+**Outdated:** written before any of the rows were loaded, and not the current plan.
+Loading the live database is described in the [README](../README.md#what-this-repository-does-not-do-yet).
+
 Each phase can ship on its own, and the app keeps working at every step.
 
 1. **Reference tables, `Item` backfill and treasure config.** Apply the schema
@@ -358,9 +366,10 @@ Each phase can ship on its own, and the app keeps working at every step.
 
 ## Open decisions
 
-1. **Exposing the new tables.** Migrations live in `dnd-db-rest`, and the new
-   tables are not in its REST allowlist (`TABLES` in `src/rest.ts`) yet. The
-   generic `/rest/{table}` routes assume a single integer primary key. Most
+1. **Outdated** (decided: the REST Worker serves `Spell`, `Monster`, `Equipment`
+   and the three views read-only). **Exposing the new tables.** Migrations live in
+   `dnd-db-rest`, and the new tables are not in its REST allowlist (`TABLES` in
+   `src/rest.ts`) yet. The generic `/rest/{table}` routes assume a single integer primary key. Most
    content tables fit that (`spellID`, `monsterID` …), but text or composite
    keys (`Denomination`, `TreasureBand`, link tables) and the views would need
    either read-only allowlist entries or `/query` calls from a new Pages
