@@ -51,7 +51,7 @@ const statBlock = (spell, faulty, ...lines) => ({
 // A spell or traitIndex entry replaces what `faulty` matches in that field, and may append to
 // the description. A species entry adds a species trait the source has only once per Draconic
 // Ancestor; `like` names one of those, for its place.
-const HAND_FIXES = [
+export const HAND_FIXES = [
   material('arcane-lock', /^\(/, ''),
   material('arcane-sword', /^\(/, ''),
   material('augury', /^\(/, ''),

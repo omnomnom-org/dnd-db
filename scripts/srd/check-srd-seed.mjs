@@ -5,7 +5,8 @@
 //   * running all seeds a second time changes no row (idempotent),
 //   * the made-up items are all still there, and only the columns that 0003 added have changed,
 //   * the class table columns that build-srd-seed.mjs corrects have the SRD's values,
-//   * no row has a fault that repairs.mjs puts right: one rule for each kind.
+//   * no row has a fault that repairs.mjs puts right: one rule for each kind,
+//   * what repairs.mjs has typed in by hand is in the seed as typed.
 // Prints the row count of each seeded table. Exits non-zero on any failure.
 //
 //   node scripts/srd/check-srd-seed.mjs
@@ -13,6 +14,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { HAND_FIXES } from './repairs.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const migrationDir = join(root, 'migrations');
@@ -117,10 +119,10 @@ for (const [slug, key, expected] of CLASS_COLUMNS) {
   if (actual !== expected) failures.push(`${slug} ${key}: ${actual}, the SRD has ${expected}`);
 }
 
-// The tables that were cut or typed in, by the first column of their rows.
-// A stat block's ability rows, by their names. The scores are compared with HAND_FIXES.
+// A stat block's ability rows, by their first cells.
 const abilityRows = (scores) =>
   scores.split(' ').map((score, i) => `${['Str', 'Dex', 'Con', 'Int', 'Wis', 'Cha'][i]} ${score}`);
+// The tables that were cut or typed in, by the first column of their rows.
 const TABLE_ROWS = {
   'animate-objects': abilityRows('16 10 10 3 3 1'),
   'find-steed': abilityRows('18 12 14 6 12 8'),
@@ -212,6 +214,34 @@ const breaksOff = (s) => {
   return !last.endsWith('.') && !last.includes(' | ') && !OPEN_ENDS.has(s.spellSlug);
 };
 
+// The only spells that last 'up to' a time without Concentration.
+const UP_TO = new Set(['etherealness', 'prestidigitation', 'thaumaturgy']);
+const needsConcentration = (s) =>
+  !s.spellConcentration && /up to/i.test(s.spellDuration) && !UP_TO.has(s.spellSlug);
+
+// The spells the SRD 5.2.1 gives without a somatic, and without a verbal component.
+const NO_SOMATIC = new Set(
+  `aura-of-life blindness-deafness blur command contact-other-plane darkness dimension-door
+  dissonant-whispers divine-smite divine-word ensnaring-strike faerie-fire feather-fall geas
+  glibness guardian-of-faith healing-word hunters-mark irresistible-dance knock light
+  mass-healing-word mass-suggestion misty-step power-word-heal power-word-kill power-word-stun
+  prayer-of-healing searing-smite shining-smite suggestion teleport teleportation-circle
+  thaumaturgy time-stop tongues vicious-mockery wish word-of-recall`.split(/\s+/),
+);
+const NO_VERBAL = new Set(
+  `counterspell demiplane hypnotic-pattern ice-knife illusory-script message mind-spike
+  minor-illusion mislead true-strike`.split(/\s+/),
+);
+const SPELLS_WITH_MATERIAL = 189;
+
+// How the SRD words what a higher spell slot or character level adds.
+const UPGRADE_WORDS =
+  /at higher levels|spell slot|slot level|slot's level|when you reach (?:character )?levels? 5|beams at level \d/i;
+// These speak of a spell slot, but not of a higher one.
+const SLOT_WORDING = new Set(['contingency', 'counterspell', 'imprisonment']);
+const upgradeInDescription = (s) =>
+  !s.spellHigherLevel && !SLOT_WORDING.has(s.spellSlug) && UPGRADE_WORDS.test(s.spellDescription);
+
 // '1,500+ GP', with or without 'worth' before it.
 const firstPrice = (material) => {
   const price = /(\d[\d,]*)\+? GP/.exec(material);
@@ -239,10 +269,20 @@ const SPELL_RULES = [
   [
     'has a stray comma in its material',
     (s) =>
-      /,,|\+, GP|\b(?:a|an|as|the|which|worth), |black, pearl|stone, for each/.test(
+      /,,| ,|\+, GP|\b(?:a|an|as|for|from|of|the|to|with|worth), |which, the\b|black, pearl|stone, for each/.test(
         s.spellMaterial,
       ),
   ],
+  [
+    'has a somatic component against the SRD',
+    (s) => Boolean(s.spellSomatic) === NO_SOMATIC.has(s.spellSlug),
+  ],
+  [
+    'has a verbal component against the SRD',
+    (s) => Boolean(s.spellVerbal) === NO_VERBAL.has(s.spellSlug),
+  ],
+  ['lasts up to a time without concentration', needsConcentration],
+  ['has higher-slot text in its description only', upgradeInDescription],
   [
     'has a cost that is not the first price in its material',
     (s) => s.spellMaterialCostGp !== firstPrice(s.spellMaterial ?? ''),
@@ -270,6 +310,13 @@ for (const spell of db.prepare('SELECT * FROM Spell ORDER BY spellSlug').all()) 
   for (const [fault, broken] of SPELL_RULES) {
     if (broken(spell)) failures.push(`${spell.spellSlug} ${fault}`);
   }
+}
+
+const withMaterial = db
+  .prepare('SELECT count(*) AS n FROM Spell WHERE spellMaterial IS NOT NULL')
+  .get().n;
+if (withMaterial !== SPELLS_WITH_MATERIAL) {
+  failures.push(`${withMaterial} spells have a material, the SRD has ${SPELLS_WITH_MATERIAL}`);
 }
 
 // The traits of each species, without those of its options.
@@ -308,6 +355,35 @@ for (const t of traitsWithLevel.all()) {
     failures.push(`${t.name} comes at level ${stated[1]}, speciesTraitMinLevel is ${t.level}`);
   }
   if (/[a-z]- [a-z]|^- /m.test(t.text)) failures.push(`${t.name} has a split word or a stray dash`);
+  const range = /^Darkvision \((\d+) ft\.\)$/.exec(t.name);
+  if (range && !t.text.includes(`${range[1]} feet`)) {
+    failures.push(`${t.name} does not say ${range[1]} feet`);
+  }
+}
+
+// What was typed in by hand is in the seed as typed, and what it replaced is not.
+const spellRow = db.prepare(`SELECT spellMaterial AS material, spellDescription AS description,
+  spellHigherLevel AS higher_level FROM Spell WHERE spellSlug = ?`);
+const traitTexts = traitsWithLevel.all().map((t) => t.text);
+const typedRow = db.prepare(`SELECT t.speciesTraitDescription AS text FROM SpeciesTrait t
+  JOIN Species s USING (speciesID) WHERE s.speciesSlug = ? AND t.speciesTraitName = ?`);
+const holds = (value, fix) => value.includes(fix.text.trim()) && !fix.faulty.test(value);
+const spellHolds = (fix) => {
+  const row = spellRow.get(fix.spell);
+  if (!row || !holds(row[fix.field] ?? '', fix)) return false;
+  return !fix.append || row.description.includes(fix.append);
+};
+const traitHolds = (fix) =>
+  traitTexts.some((text) => text.includes(fix.text.trim())) &&
+  !traitTexts.some((text) => fix.faulty.test(text));
+const inSeed = (fix) => {
+  if (fix.spell) return spellHolds(fix);
+  if (fix.traitIndex) return traitHolds(fix);
+  return typedRow.get(fix.species, fix.trait)?.text === fix.text;
+};
+for (const fix of HAND_FIXES.filter((f) => !inSeed(f))) {
+  const what = fix.spell ?? fix.traitIndex ?? `${fix.species} ${fix.trait}`;
+  failures.push(`${what} differs from its hand fix: ${fix.reason}`);
 }
 
 for (const t of tables.filter((t) => first[t].length)) {
