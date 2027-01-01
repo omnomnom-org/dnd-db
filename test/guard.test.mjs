@@ -125,6 +125,28 @@ for (const sql of [
   });
 }
 
+const LONG = `'${'é'.repeat(50_000)}'`; // 100,002 bytes in 50,002 characters
+
+for (const [what, sql, why] of [
+  ['an empty file', '', /no statement in it/],
+  ['a file of comments', '-- nothing\n/* at all; */\n;\n', /no statement in it/],
+  ['a statement over 100,000 bytes', `-- a text of its own; and one more\nUPDATE Spell SET spellRange = ${LONG};`,
+    /a statement of \d+ bytes, D1 takes 100000/],
+]) {
+  test(`refused in a release and in a migration: ${what}`, () => {
+    for (const run of [guardSql(sql), guardMigration(sql)]) {
+      refused(run);
+      assert.match(run.stderr, why);
+    }
+  });
+}
+
+test('statements that are long only together pass', () => {
+  const one = `UPDATE Spell SET spellRange = '${'a;'.repeat(30_000)}' WHERE 0;\n`;
+  const run = guardSql(one + one);
+  assert.equal(run.status, 0, run.stderr);
+});
+
 test('a migration the release before has needs no label again, a later one does', () => {
   const previous = join(tmp, 'previous');
   mkdirSync(previous);
