@@ -38,8 +38,10 @@ function edited(dir, edit) {
   writeFileSync(file, changed);
   return out;
 }
-const beforeMarker = (statement) => (sql) =>
-  sql.replace('INSERT INTO DataRelease', `${statement}\nINSERT INTO DataRelease`);
+const beforeMarker = (statement) => (sql) => {
+  const at = sql.lastIndexOf('INSERT INTO DataRelease');
+  return `${sql.slice(0, at)}${statement}\n${sql.slice(at)}`;
+};
 
 test('before the first release, the new one is loaded over itself', () => {
   const done = checkUpgrade({ next: first });

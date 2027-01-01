@@ -7,7 +7,7 @@ exists.** There is no workflow that writes to a database yet.
 | File | What it is |
 | --- | --- |
 | `changes.md` | What is different from the release before, for a person to read. It is also the text of the release page. |
-| `release.sql` | The load: seeds 01 to 06, then the removal of rows this release no longer has, then one row in `DataRelease`. |
+| `release.sql` | The load: seeds 01 to 06, then the removal of rows this release no longer has, then one row in `DataRelease`. It refuses a database with [rows of your own](#rows-of-your-own). |
 | `data.tar.gz` | `migrations/`, `seed/` and `schema.sql`. |
 | `schema.sql` | All tables, as the migrations leave them. |
 | `manifest.json` | The version, the commit, the last migration, a sha256 of each other file, and the rows of each table. |
@@ -24,6 +24,19 @@ The first is `v1.0.0`. The same commit gives the same bytes.
   them, and `seed/07-items-backfill.sql` is not part of it. Their columns do count for the version number.
 - **unowned** (`MagicItemTable`, `MagicItemTableEntry`): empty, and in no release.
 - **marker** (`DataRelease`): which release a database holds.
+
+## Rows of your own
+
+A database that takes releases holds only what this repository puts in it. The first statement of `release.sql` counts the
+rows that name another source than SRD 5.2.1, in every release table that has a `sourceID`. With one or more of them the
+load stops, with `CHECK constraint failed: rows_of_another_source`, and nothing changes. Items are not counted: no release
+writes them.
+
+**Warning:** this cannot see every row. A row in a table without a `sourceID` whose parents are all the SRD's looks like a
+row of the SRD: a feature of your own on an SRD class, an option of your own on an SRD feature, a rarity of your own. The
+load removes or overwrites it without a word, and the same holds for a row of yours that names the SRD as its source. The
+refusal also needs a load that an error ends and undoes, as D1 does with a file; a tool that goes on after an error is not
+stopped.
 
 ## The number
 

@@ -262,3 +262,95 @@ test('statements are told apart by the semicolons outside texts, names and comme
   const sql = "-- a; b\nINSERT INTO t VALUES ('a;''b'); /* ; */\n  DELETE FROM \"a;b\";";
   assert.deepEqual(statements(sql), ["INSERT INTO t VALUES ('a;''b');", 'DELETE FROM "a;b";']);
 });
+
+// Rows of the owner's own, each set under what the review of the first version found a load would take or overwrite.
+const HB = "(SELECT sourceID FROM Source WHERE sourceAbbrev = 'HB')";
+const SRD_ROW = "(SELECT sourceID FROM Source WHERE sourceAbbrev = 'SRD 5.2.1')";
+const newClass = (slug, source) => `INSERT INTO Class (classSlug, className, classHitDieSides, classSkillChoices, classCasterType, sourceID)
+  VALUES ('${slug}', '${slug}', 8, 2, 'none', ${source});`;
+const newSubclass = (slug, classSlug) => `INSERT INTO Subclass (subclassSlug, subclassName, classID, sourceID)
+  VALUES ('${slug}', '${slug}', (SELECT classID FROM Class WHERE classSlug = '${classSlug}'), ${HB});`;
+const newFeature = (classSlug, subclassSlug) => `INSERT INTO ClassFeature (featureSlug, featureName, level, classID, subclassID, featureDescription, sortOrder)
+  VALUES ('own-feature', 'Own', 3, (SELECT classID FROM Class WHERE classSlug = '${classSlug}'),
+    (SELECT subclassID FROM Subclass WHERE subclassSlug = '${subclassSlug}'), 'x', 1);
+  INSERT INTO FeatureOption (featureID, featureOptionName, featureOptionDescription)
+  VALUES ((SELECT featureID FROM ClassFeature WHERE featureSlug = 'own-feature'), 'Own', 'x');`;
+const own = (table, description) => `UPDATE ${table} SET sourceID = ${HB}, ${description} = 'x'
+  WHERE rowid = (SELECT MIN(rowid) FROM ${table});`;
+const OWN_ROWS = {
+  'a feature and its option of an own class': `${newClass('own-class', HB)} ${newFeature('own-class', '-')}`,
+  'a feature of an own subclass': `${newSubclass('own-subclass', 'wizard')} ${newFeature('wizard', 'own-subclass')}`,
+  'an option of an own species': `INSERT INTO Species (speciesSlug, speciesName, creatureTypeID, speciesSpeedFt, sourceID)
+      SELECT 'own-species', 'Own', creatureTypeID, 30, ${HB} FROM Species LIMIT 1;
+    INSERT INTO SpeciesOption (speciesOptionSlug, speciesID, speciesOptionGroup, speciesOptionName)
+      VALUES ('own-option', (SELECT speciesID FROM Species WHERE speciesSlug = 'own-species'), 'Own', 'Own');`,
+  'the mount of own equipment, and what an own background and class start with': `
+    INSERT INTO Equipment (equipmentSlug, equipmentName, equipmentKind, sourceID) VALUES ('own-beast', 'Own', 'mount', ${HB});
+    INSERT INTO Mount (equipmentID) SELECT equipmentID FROM Equipment WHERE equipmentSlug = 'own-beast';
+    INSERT INTO Background (backgroundSlug, backgroundName, featID, sourceID)
+      SELECT 'own-background', 'Own', featID, ${HB} FROM Feat LIMIT 1;
+    INSERT INTO BackgroundEquipment (backgroundID, optionLabel, goldGp)
+      SELECT backgroundID, 'A', 1 FROM Background WHERE backgroundSlug = 'own-background';
+    ${newClass('own-class', HB)}
+    INSERT INTO ClassStartingEquipment (classID, optionLabel, goldGp)
+      SELECT classID, 'A', 1 FROM Class WHERE classSlug = 'own-class';`,
+  'an SRD spell linked to an own class': `${newClass('own-class', HB)}
+    INSERT INTO SpellClass (spellID, classID) VALUES ((SELECT spellID FROM Spell WHERE spellSlug = 'fireball'),
+      (SELECT classID FROM Class WHERE classSlug = 'own-class'));`,
+  // A class of the SRD that the release does not have: what a retired one looks like to the load.
+  'an own subclass of an SRD class that the release no longer has': `${newClass('gone-class', SRD_ROW)}
+    ${newSubclass('own-subclass', 'gone-class')}`,
+  'an own feat with the key of an SRD one': own('Feat', 'featDescription'),
+  'an own condition with the key of an SRD one': own('Condition', 'conditionDescription'),
+  'an own poison with the name of an SRD one': own('Poison', 'poisonDescription'),
+};
+
+// Every row of every table, as it is stored.
+const everything = (db) =>
+  db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+    .all()
+    .map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}"`).all().map((r) => JSON.stringify(Object.values(r))).sort()]);
+
+let second; // the release.sql of the release after v1.0.0
+const secondSql = () => {
+  if (!second) {
+    const copy = copyRepo();
+    appendFileSync(join(copy, 'seed/06-monsters.sql'), "\nDELETE FROM Poison WHERE poisonName = 'Torpor';\n");
+    second = read(release(copy, first).out, 'release.sql').toString('utf8');
+  }
+  return second;
+};
+
+for (const [what, sql] of Object.entries(OWN_ROWS)) {
+  test(`a database with ${what} takes no release, and no row of it changes`, () => {
+    for (const [held, next] of [
+      [releaseSql, releaseSql],
+      [releaseSql, secondSql()],
+      [secondSql(), releaseSql],
+    ]) {
+      const db = emptyDb();
+      load(db, held);
+      db.exec("INSERT INTO Source (sourceAbbrev, sourceName) VALUES ('HB', 'Homebrew')");
+      db.exec(sql);
+      assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+      const before = everything(db);
+      assert.throws(() => load(db, next), /CHECK constraint failed: rows_of_another_source/);
+      assert.deepEqual(everything(db), before);
+      db.close();
+    }
+  });
+}
+
+test('a load that stopped half way can be run again, and a source of its own without rows is no reason to refuse', () => {
+  const parts = statements(releaseSql);
+  for (const stop of [1, 2, 500, 5000, parts.length - 1]) {
+    const db = emptyDb();
+    for (const statement of parts.slice(0, stop)) db.exec(statement);
+    db.exec("INSERT INTO Source (sourceAbbrev, sourceName) VALUES ('HB', 'Homebrew')");
+    load(db, releaseSql);
+    const markers = db.prepare('SELECT state FROM DataRelease').all().map((r) => r.state);
+    assert.deepEqual(markers, ['loaded'], `${stop}`);
+    db.close();
+  }
+});
