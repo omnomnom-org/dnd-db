@@ -1,0 +1,61 @@
+# What every change has to pass. No secrets: pull requests from forks run this too.
+name: Check
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SRD_SOURCE: 5e-srd-api
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The commit is PINNED_COMMIT of scripts/srd/build-srd-seed.mjs, which refuses any other
+      - name: Check out the source data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: 5e-bits/5e-srd-api
+          ref: 05c109ea1f6b5445960b645ded48ad9c6a8df7b0
+          path: 5e-srd-api
+          sparse-checkout: packages/5e-database/src/2024/en
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Generate the rows
+        run: npm run srd:seed -- "$SRD_SOURCE"
+
+      - name: Fail if seed/ is not what the generator makes
+        run: |
+          git add --intent-to-add seed
+          git diff --exit-code --stat -- seed
+
+      - name: Check the seeds (loaded twice, over made-up items)
+        run: npm run srd:check
+
+      - name: Check an empty database (foreign keys, integrity, rows per table)
+        run: npm run db:check
+
+      - name: Test
+        run: npm test
