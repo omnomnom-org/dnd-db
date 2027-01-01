@@ -37,9 +37,20 @@ const traitTypo = (traitIndex, faulty, text) => ({
   reason: 'a joined or split word, or a typo',
 });
 
-// A spell or traitIndex entry replaces what `faulty` matches in that field. A species entry adds
-// a species trait the source has only once per Draconic Ancestor; `like` names one of those, for
-// its place.
+// A stat block the source has, without its name, in the higher-level text. It goes to the end
+// of the description, one line to a row of the SRD's block.
+const statBlock = (spell, faulty, ...lines) => ({
+  spell,
+  field: 'higher_level',
+  faulty,
+  text: '',
+  append: lines.join('\n'),
+  reason: 'the stat block is with the higher-level text',
+});
+
+// A spell or traitIndex entry replaces what `faulty` matches in that field, and may append to
+// the description. A species entry adds a species trait the source has only once per Draconic
+// Ancestor; `like` names one of those, for its place.
 const HAND_FIXES = [
   material('arcane-lock', /^\(/, ''),
   material('arcane-sword', /^\(/, ''),
@@ -227,6 +238,105 @@ const HAND_FIXES = [
     'False destination | 01-50 | 51-00 | - | -',
     '  ',
   ),
+  statBlock(
+    'animate-objects',
+    / Huge or Smaller Construct[\s\S]*$/,
+    'Animated Object',
+    'Huge or Smaller Construct, Unaligned',
+    'AC 15',
+    'HP 10 (Medium or smaller), 20 (Large), 40 (Huge)',
+    'Speed 30 ft.',
+    'Str 16 | Mod +3 | Save +3',
+    'Dex 10 | Mod +0 | Save +0',
+    'Con 10 | Mod +0 | Save +0',
+    'Int 3 | Mod -4 | Save -4',
+    'Wis 3 | Mod -4 | Save -4',
+    'Cha 1 | Mod -5 | Save -5',
+    'Immunities Poison, Psychic; Charmed, Exhaustion, Frightened, Paralyzed, Poisoned',
+    'Senses Blindsight 30 ft.; Passive Perception 6',
+    'Languages Understands the languages you know',
+    'CR None (XP 0; PB equals your Proficiency Bonus)',
+    'Actions',
+    'Slam. Melee Attack Roll: Bonus equals your spell attack modifier, reach 5 ft. Hit: Force damage equal to 1d4 + 3 (Medium or smaller), 2d6 + 3 + your spellcasting ability modifier (Large), or 2d12 + 3 + your spellcasting ability modifier (Huge).',
+  ),
+  statBlock(
+    'find-steed',
+    / Large Celestial, Fey[\s\S]*$/,
+    'Otherworldly Steed',
+    'Large Celestial, Fey, or Fiend (Your Choice), Neutral',
+    'AC 10 + 1 per spell level',
+    "HP 5 + 10 per spell level (the steed has a number of Hit Dice [d10s] equal to the spell's level)",
+    'Speed 60 ft., Fly 60 ft. (requires level 4+ spell)',
+    'Str 18 | Mod +4 | Save +4',
+    'Dex 12 | Mod +1 | Save +1',
+    'Con 14 | Mod +2 | Save +2',
+    'Int 6 | Mod -2 | Save -2',
+    'Wis 12 | Mod +1 | Save +1',
+    'Cha 8 | Mod -1 | Save -1',
+    'Senses Passive Perception 11',
+    'Languages Telepathy 1 mile (works only with you)',
+    'CR None (XP 0; PB equals your Proficiency Bonus)',
+    'Traits',
+    "Life Bond. When you regain Hit Points from a level 1+ spell, the steed regains the same number of Hit Points if you're within 5 feet of it.",
+    'Actions',
+    "Otherworldly Slam. Melee Attack Roll: Bonus equals your spell attack modifier, reach 5 ft. Hit: 1d8 plus the spell's level of Radiant (Celestial), Psychic (Fey), or Necrotic (Fiend) damage.",
+    'Bonus Actions',
+    'Fell Glare (Fiend Only; Recharges after a Long Rest). Wisdom Saving Throw: DC equals your spell save DC, one creature within 60 feet the steed can see. Failure: The target has the Frightened condition until the end of your next turn.',
+    'Fey Step (Fey Only; Recharges after a Long Rest). The steed teleports, along with its rider, to an unoccupied space of your choice up to 60 feet away from itself.',
+    "Healing Touch (Celestial Only; Recharges after a Long Rest). One creature within 5 feet of the steed regains a number of Hit Points equal to 2d8 plus the spell's level.",
+  ),
+  statBlock(
+    'giant-insect',
+    / Large Beast[\s\S]*$/,
+    'Giant Insect',
+    'Large Beast, Unaligned',
+    "AC 11 + the spell's level",
+    'HP 30 + 10 for each spell level above 4',
+    'Speed 40 ft., Climb 40 ft., Fly 40 ft. (Wasp only)',
+    'Str 17 | Mod +3 | Save +3',
+    'Dex 13 | Mod +1 | Save +1',
+    'Con 15 | Mod +2 | Save +2',
+    'Int 4 | Mod -3 | Save -3',
+    'Wis 14 | Mod +2 | Save +2',
+    'Cha 3 | Mod -4 | Save -4',
+    'Senses Darkvision 60 ft.; Passive Perception 12',
+    'Languages Understands the languages you know',
+    'CR None (XP 0; PB equals your Proficiency Bonus)',
+    'Traits',
+    'Spider Climb. The insect can climb difficult surfaces, including along ceilings, without needing to make an ability check.',
+    'Actions',
+    "Multiattack. The insect makes a number of attacks equal to half this spell's level (round down).",
+    "Poison Jab. Melee Attack Roll: Bonus equals your spell attack modifier, reach 10 ft. Hit: 1d6 + 3 plus the spell's level Piercing damage plus 1d4 Poison damage.",
+    "Web Bolt (Spider Only). Ranged Attack Roll: Bonus equals your spell attack modifier, range 60 ft. Hit: 1d10 + 3 plus the spell's level Bludgeoning damage, and the target's Speed is reduced to 0 until the start of the insect's next turn.",
+    'Bonus Actions',
+    "Venomous Spew (Centipede Only). Constitution Saving Throw: Your spell save DC, one creature the insect can see within 10 feet. Failure: The target has the Poisoned condition until the start of the insect's next turn.",
+  ),
+  statBlock(
+    'summon-dragon',
+    / Large Dragon[\s\S]*$/,
+    'Draconic Spirit',
+    'Large Dragon, Neutral',
+    "AC 14 + the spell's level",
+    'HP 50 + 10 for each spell level above 5',
+    'Speed 30 ft., Fly 60 ft., Swim 30 ft.',
+    'Str 19 | Mod +4 | Save +4',
+    'Dex 14 | Mod +2 | Save +2',
+    'Con 17 | Mod +3 | Save +3',
+    'Int 10 | Mod +0 | Save +0',
+    'Wis 14 | Mod +2 | Save +2',
+    'Cha 14 | Mod +2 | Save +2',
+    'Resistances Acid, Cold, Fire, Lightning, Poison',
+    'Immunities Charmed, Frightened, Poisoned',
+    'Senses Blindsight 30 ft., Darkvision 60 ft.; Passive Perception 12',
+    'Languages Draconic, understands the languages you know',
+    'CR None (XP 0; PB equals your Proficiency Bonus)',
+    'Traits',
+    'Shared Resistances. When you summon the spirit, choose one of its Resistances. You have Resistance to the chosen damage type until the spell ends.',
+    'Actions',
+    "Multiattack. The spirit makes a number of Rend attacks equal to half the spell's level (round down), and it uses Breath Weapon.",
+    "Rend. Melee Attack Roll: Bonus equals your spell attack modifier, reach 10 feet. Hit: 1d6 + 4 + the spell's level Piercing damage.",
+    'Breath Weapon. Dexterity Saving Throw: DC equals your spell save DC, each creature in a 30-foot Cone. Failure: 2d6 damage of a type this spirit has Resistance to (your choice when you cast the spell). Success: Half damage.',
+  ),
   typo('animate-dead', /"Monsters\." for the stat blocks/, '"Monsters" for the stat blocks'),
   typo('control-water', /enters the whirl- pool/, 'enters the whirlpool'),
   typo(
@@ -286,7 +396,9 @@ function applyHandFixes(record, fixes, key) {
     .reduce((fixed, f) => {
       const value = asText(fixed[f.field]);
       if (!f.faulty.test(value)) throw noLongerNeeded(`${f[key]} ${f.field}`, f.reason);
-      return { ...fixed, [f.field]: value.replace(f.faulty, () => f.text) };
+      const replaced = { ...fixed, [f.field]: value.replace(f.faulty, () => f.text) };
+      if (!f.append) return replaced;
+      return { ...replaced, description: `${asText(replaced.description)}\n${f.append}` };
     }, record);
 }
 

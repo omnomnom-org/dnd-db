@@ -57,6 +57,13 @@ test('applies a hand fix to its spell', () => {
   assert.equal(repair({ material: 'a, pin' }, [hand]).material, 'a pin');
 });
 
+test('moves a stat block to the end of the description', () => {
+  const block = { ...hand, field: 'higher_level', faulty: / AC 15$/, text: '', append: 'AC 15' };
+  const fixed = repair({ higher_level: 'More. AC 15' }, [block]);
+  assert.equal(fixed.higher_level, 'More.');
+  assert.equal(fixed.description, 'Text.\nAC 15');
+});
+
 test('stops at a hand fix the source no longer needs', () => {
   assert.throws(() => repair({ material: 'a pin' }, [hand]), /no longer needs .* a-spell material/);
 });

@@ -117,8 +117,15 @@ for (const [slug, key, expected] of CLASS_COLUMNS) {
   if (actual !== expected) failures.push(`${slug} ${key}: ${actual}, the SRD has ${expected}`);
 }
 
-// The tables that were cut, by the first column of their rows.
+// The tables that were cut or typed in, by the first column of their rows.
+// A stat block's ability rows, by their names. The scores are compared with HAND_FIXES.
+const abilityRows = (scores) =>
+  scores.split(' ').map((score, i) => `${['Str', 'Dex', 'Con', 'Int', 'Wis', 'Cha'][i]} ${score}`);
 const TABLE_ROWS = {
+  'animate-objects': abilityRows('16 10 10 3 3 1'),
+  'find-steed': abilityRows('18 12 14 6 12 8'),
+  'giant-insect': abilityRows('17 13 15 4 14 3'),
+  'summon-dragon': abilityRows('19 14 17 10 14 14'),
   augury: ['Omen', 'Weal', 'Woe', 'Weal and woe', 'Indifference'],
   confusion: ['1d10', '1', '2-6', '7-8', '9-10'],
   'control-water': [],
@@ -249,6 +256,10 @@ const SPELL_RULES = [
   ['has a table row with a cell lost', (s) => unevenRows(s.spellDescription)],
   ['has a gap in a numbered table', (s) => hasGap(firstColumn(s.spellDescription))],
   ['has a description that breaks off', breaksOff],
+  [
+    'has a stat block with its higher-level text',
+    (s) => /MOD SAVE|\bAC \d/.test(s.spellHigherLevel),
+  ],
   ['has a word split in two', (s) => /[a-z]- [a-z]/.test(s.spellDescription)],
   [
     'has its upgrade text in the description',
