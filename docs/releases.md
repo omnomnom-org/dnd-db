@@ -10,7 +10,7 @@ exists.** There is no workflow that writes to a database yet.
 | `release.sql` | The load: seeds 01 to 06, then the removal of rows this release no longer has, then one row in `DataRelease`. It refuses a database with [rows of your own](#rows-of-your-own). |
 | `data.tar.gz` | `migrations/`, `seed/` and `schema.sql`. |
 | `schema.sql` | All tables, as the migrations leave them. |
-| `manifest.json` | The version, the commit, the last migration, a sha256 of each other file, and the rows of each table. |
+| `manifest.json` | The version, the commit, the last migration, whether the release was allowed to touch items (`touchesItems`), a sha256 of each other file, and the rows of each table. |
 
 `.github/workflows/release.yml` makes one for every push to `main` that changes what a release holds, and nothing for any other push.
 The first is `v1.0.0`. The same commit gives the same bytes.

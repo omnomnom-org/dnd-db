@@ -1,5 +1,6 @@
 // tools/release.mjs: the files of a release, the retire step and the marker.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, copyFileSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -41,6 +42,20 @@ before(() => {
   db.prepare('VACUUM INTO ?').run(full);
 });
 after(() => rmSync(tmp, { recursive: true, force: true }));
+
+test('the manifest says whether the release was allowed to touch items', () => {
+  assert.equal(JSON.parse(read(first, 'manifest.json')).touchesItems, false);
+  for (const [flags, expected] of [
+    [[], false],
+    [['--touches-items'], true],
+  ]) {
+    const out = mkdtempSync(join(tmp, 'out-'));
+    const args = ['--no-warnings', join(root, 'tools/release.mjs'), '--out', out, '--commit', 'c0ffee', ...flags];
+    const run = spawnSync(process.execPath, args, { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(JSON.parse(read(out, 'manifest.json')).touchesItems, expected);
+  }
+});
 
 test('the first release is v1.0.0, and its manifest says what is in it', () => {
   assert.deepEqual(readdirSync(first).sort(), [...ASSETS].sort());

@@ -161,4 +161,8 @@ test('on main the permissions are the labels of what was merged, and nothing gra
     assert.ok(release.includes(`      ${input}: \${{ needs.labels.outputs.${input} == 'true' }}\n`), input);
     assert.ok(release.includes(`      ${input}: \${{ steps.since.outputs.${input} }}\n`), input);
   }
+  // The label reaches the manifest.
+  const make = release.slice(release.indexOf('- name: Make the files'), release.indexOf('- name: Say why'));
+  assert.match(make, /TOUCHES_ITEMS: \$\{\{ needs\.labels\.outputs\.touches_items \}\}/);
+  assert.match(make, /args\+=\(--touches-items\)/);
 });

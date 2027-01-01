@@ -247,7 +247,7 @@ const rowTable = (rows) =>
   ].join('\n');
 
 /** Writes the release into `out`, and returns { version }; { version: null } and no files when nothing changed. */
-export function makeRelease({ root, out, previous, breaking = false, commit }) {
+export function makeRelease({ root, out, previous, breaking = false, touchesItems = false, commit }) {
   const keys = readKeys(join(root, 'tools/keys.json'));
   const { db, migrations, body, rows, counted } = loadSql(root, keys);
   const schema = schemaSql(db);
@@ -309,6 +309,7 @@ export function makeRelease({ root, out, previous, breaking = false, commit }) {
     previous: before,
     commit,
     lastMigration: migrations.at(-1)[0],
+    touchesItems,
     files: Object.fromEntries(Object.entries(files).map(([n, c]) => [n, sha256(c)])),
     rows,
   };
@@ -322,6 +323,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       previous: { type: 'string' },
       out: { type: 'string', default: 'dist/new' },
       breaking: { type: 'boolean' },
+      'touches-items': { type: 'boolean' },
       commit: { type: 'string' },
     },
   });
@@ -329,7 +331,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   try {
     const commit =
       values.commit ?? execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-    const { version, previous } = makeRelease({ ...values, root, commit });
+    const { version, previous } = makeRelease({ ...values, touchesItems: values['touches-items'], root, commit });
     console.log(version ? `${version} is in ${values.out}` : `Nothing changed since ${previous}: no release.`);
   } catch (err) {
     console.error(`FAIL ${err.message}`);
