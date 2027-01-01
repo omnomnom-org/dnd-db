@@ -5,9 +5,9 @@ Runs the exact files on an empty in-memory SQLite and lets SQLite say what every
 - release.sql may read, may write the tables that keys.json gives to the releases, and may add a row to DataRelease.
 - A migration from 0004 on may also make, change and drop tables, indexes and views, but no trigger. One that reaches an
   item table, or drops a table an item table points to, needs --touches-items (the label of the pull request). 0001 to
-  0003 are applied already and are only run.
+  0003, and those the release before already has (--previous), are applied already and are only run.
 
-    python3 -I tools/guard.py [--touches-items] [--root DIR] [release.sql]
+    python3 -I tools/guard.py [--touches-items] [--previous DIR] [--root DIR] [release.sql]
 
 Python and its standard library only.
 """
@@ -77,6 +77,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("release", nargs="?", help="the release.sql to check after the migrations")
     parser.add_argument("--touches-items", action="store_true")
+    parser.add_argument("--previous", type=pathlib.Path, help="the files of the release before")
     parser.add_argument("--root", default=pathlib.Path(__file__).resolve().parent.parent, type=pathlib.Path)
     args = parser.parse_args()
 
@@ -115,13 +116,19 @@ def main():
             return False
         return args.touches_items or table not in items
 
+    # What a release has, every database may have run; release.mjs refuses a change to one of those files.
+    applied = APPLIED
+    if args.previous:
+        last = json.loads((args.previous / "manifest.json").read_text())["lastMigration"]
+        applied = max(applied, int(pathlib.PurePosixPath(last).name.split("_")[0]))
+
     db = sqlite3.connect(":memory:", isolation_level=None)
     db.execute("PRAGMA foreign_keys = ON")
     try:
         before = None
         for path in sorted((args.root / "migrations").glob("*.sql")):
             sql = path.read_text()
-            if int(path.name.split("_")[0]) <= APPLIED:
+            if int(path.name.split("_")[0]) <= applied:
                 db.executescript(sql)
                 continue
             before = item_schema(db, items)

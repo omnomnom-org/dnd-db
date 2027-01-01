@@ -1,7 +1,7 @@
 // tools/guard.py refuses every statement a release may not make, and lets a release pass.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -124,3 +124,14 @@ for (const sql of [
     assert.equal(labelled.status, 0, labelled.stderr);
   });
 }
+
+test('a migration the release before has needs no label again, a later one does', () => {
+  const previous = join(tmp, 'previous');
+  mkdirSync(previous);
+  const sql = 'ALTER TABLE Item ADD COLUMN itemMood TEXT;';
+  writeFileSync(join(previous, 'manifest.json'), JSON.stringify({ lastMigration: 'migrations/0005_zz.sql' }));
+  const released = guardMigration(sql, '--previous', previous);
+  assert.equal(released.status, 0, released.stderr);
+  writeFileSync(join(previous, 'manifest.json'), JSON.stringify({ lastMigration: 'migrations/0004_data_release.sql' }));
+  refused(guardMigration(sql, '--previous', previous));
+});
