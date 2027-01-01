@@ -1,0 +1,127 @@
+# Makes a numbered release of the data from main, when what a release holds has changed. A release is a set of files on
+# GitHub. It is not a rollout: nothing here reaches a database, and no secret of one is needed.
+name: Release
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+# One at a time, so that two pushes cannot make one number twice. Of the runs that wait, GitHub keeps only the newest,
+# which is enough: a release holds all that is on main.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # What was asked for on the pull requests merged since the last release. The checks and the release both go by it, and
+  # without a label there is no permission.
+  labels:
+    name: Labels
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # the labels of what was merged since the last release
+    env:
+      GH_REPO: ${{ github.repository }}
+    outputs:
+      older: ${{ steps.since.outputs.older }}
+      breaking: ${{ steps.since.outputs.breaking }}
+      touches_items: ${{ steps.since.outputs.touches_items }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the commit of the last release has to be there
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Get the last release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node --no-warnings tools/github.mjs last dist/last
+
+      - name: See what came after it
+        id: since
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node --no-warnings tools/github.mjs since dist/last "$GITHUB_SHA"
+
+  check:
+    name: Check
+    needs: labels
+    with:
+      breaking: ${{ needs.labels.outputs.breaking == 'true' }}
+      touches_items: ${{ needs.labels.outputs.touches_items == 'true' }}
+    # zizmor wants the newer `$/…` form, which the pinned actionlint does not know yet
+    uses: ./.github/workflows/check.yml # zizmor: ignore[self-repository]
+
+  release:
+    name: Release
+    needs: [labels, check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the tag and the release
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Get the last release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node --no-warnings tools/github.mjs last dist/last
+
+      # Writes no files when nothing changed, and the steps after it are left out
+      - name: Make the files of the release
+        if: needs.labels.outputs.older != 'true'
+        env:
+          BREAKING: ${{ needs.labels.outputs.breaking }}
+          TOUCHES_ITEMS: ${{ needs.labels.outputs.touches_items }}
+        run: |
+          args=(--out dist/new --commit "$GITHUB_SHA")
+          if [ -d dist/last ]; then args+=(--previous dist/last); fi
+          if [ "$BREAKING" = true ]; then args+=(--breaking); fi
+          if [ "$TOUCHES_ITEMS" = true ]; then args+=(--touches-items); fi
+          node --no-warnings tools/release.mjs "${args[@]}"
+
+      - name: Say why there is no release
+        if: hashFiles('dist/new/manifest.json') == ''
+        env:
+          OLDER: ${{ needs.labels.outputs.older }}
+        run: |
+          if [ "$OLDER" = true ]; then why="A newer commit is released already."
+          else why="Nothing a release holds is changed."; fi
+          echo "$why" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guard (what the migrations and the release may do)
+        if: hashFiles('dist/new/manifest.json') != ''
+        env:
+          TOUCHES_ITEMS: ${{ needs.labels.outputs.touches_items }}
+        run: |
+          args=()
+          if [ -d dist/last ]; then args+=(--previous dist/last); fi
+          if [ "$TOUCHES_ITEMS" = true ]; then args+=(--touches-items); fi
+          python3 -I tools/guard.py "${args[@]}" dist/new/release.sql
+
+      - name: Publish (draft, then the files, then the release)
+        if: hashFiles('dist/new/manifest.json') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --no-warnings tools/github.mjs publish dist/new
+          cat dist/new/changes.md >> "$GITHUB_STEP_SUMMARY"

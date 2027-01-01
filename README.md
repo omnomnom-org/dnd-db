@@ -1,8 +1,8 @@
 # dnd-db
 
 The game database `dnd-db`, a [Cloudflare D1](https://developers.cloudflare.com/d1/) (SQLite) database with the classes, spells,
-species, monsters, equipment and rules of the System Reference Document 5.2.1. This repository holds its tables, its SRD rows and
-the scripts that make the rows. The HTTP API that serves the database is [dnd-db-rest](https://github.com/omnomnom-org/dnd-db-rest);
+species, monsters and equipment of the System Reference Document 5.2.1. This repository holds its tables, its SRD rows and the
+scripts that make and release them. The HTTP API that serves the database is [dnd-db-rest](https://github.com/omnomnom-org/dnd-db-rest);
 [dnd-app](https://github.com/omnomnom-org/dnd-app) is a user of it.
 
 | Path | Holds |
@@ -10,14 +10,15 @@ the scripts that make the rows. The HTTP API that serves the database is [dnd-db
 | `migrations/` | The tables, in numbered files. An applied file is never edited or renamed: a change is a new file. |
 | `seed/` | The rows, in seven files. They are generated, never edited by hand. |
 | `scripts/srd/` | The generator of `seed/`, its check, and the stat blocks the source data lacks. |
-| `tools/` | The check of an empty database, and the rows per table it expects. |
+| `tools/` | The release (make, compare, guard, publish), and the check of an empty database. |
 | `test/` | The tests. |
+| [`docs/releases.md`](docs/releases.md) | What a release is, how to read its `changes.md`, and the rules for a change. |
 | [`docs/schema-plan.md`](docs/schema-plan.md) | What the tables are for, and where the data comes from. |
 
 ## What this repository does not do yet
 
-It does not release or roll out anything. There are no versions, nothing that limits what a load may touch, and no workflow that
-writes to a database. Merging here changes nothing live.
+It does not roll anything out. A push to `main` that changes the data makes a numbered [release](docs/releases.md), a set of files.
+No workflow writes to a database: merging here changes nothing live.
 
 **Until the rollout is ready, the live database is loaded as before**, by hand, from `seed/srd/` of dnd-db-rest
 ([how](https://github.com/omnomnom-org/dnd-db-rest#srd-seed-data-seedsrd)). So an urgent correction goes into both places: here, and
