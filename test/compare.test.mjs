@@ -99,6 +99,13 @@ test('what the schema changes counts', () => {
   assert.equal(levelOf(changed('ALTER TABLE Spell DROP COLUMN spellHigherLevel').diff), 'major');
   assert.equal(levelOf(changed('CREATE INDEX SpellByRange ON Spell (spellRange)').diff), 'patch');
   assert.equal(levelOf(changed('DELETE FROM Poison WHERE 0').diff), null);
+  // An item table holds no row of a release, but its columns are the release's.
+  const dropped = changed('ALTER TABLE Item DROP COLUMN itemUrl');
+  assert.equal(levelOf(dropped.diff), 'major');
+  assert.match(shown(dropped), /column removed: Item\.itemUrl/);
+  const added = changed('ALTER TABLE Item ADD COLUMN itemMood TEXT');
+  assert.equal(levelOf(added.diff), 'minor');
+  assert.match(shown(added), /new column: Item\.itemMood\n/);
 });
 
 test('the number of the next release', () => {

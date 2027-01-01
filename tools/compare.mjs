@@ -107,7 +107,7 @@ export function snapshot(db, keys, { old = false } = {}) {
     if (!key.length || !key.every((k) => columns.some((c) => c.name === k))) {
       key = columns.map((c) => c.name).filter((c) => c !== surrogate);
     }
-    meta[name] = { type, data, ignored, columns, fks, key, surrogate, rows: null, by: new Map() };
+    meta[name] = { type, data, columns, fks, key, surrogate, rows: null, by: new Map() };
   }
 
   const rowsOf = (t) => (meta[t].rows ??= db.prepare(`SELECT * FROM "${t}"`).all());
@@ -163,7 +163,7 @@ export function snapshot(db, keys, { old = false } = {}) {
   const tables = {};
   const schema = {};
   for (const [name, m] of Object.entries(meta)) {
-    if (m.ignored) continue;
+    // The columns of every table count, also of those whose rows are not a release's: the migrations carry them.
     schema[name] = {
       type: m.type,
       columns: Object.fromEntries(
@@ -270,9 +270,9 @@ export function compare(from, to) {
     else {
       for (const c of Object.keys(b.columns)) {
         if (!(c in a.columns)) {
-          const rows = to.tables[name]?.rows ?? [];
-          const filled = rows.filter((r) => r.values[c] !== undefined && r.values[c] !== 'null').length;
-          diff.columnsAdded.push({ table: name, column: c, filled, rows: rows.length });
+          const rows = to.tables[name]?.rows;
+          const filled = rows?.filter((r) => r.values[c] !== undefined && r.values[c] !== 'null').length;
+          diff.columnsAdded.push({ table: name, column: c, filled, rows: rows?.length });
         } else if (a.columns[c] !== b.columns[c]) {
           diff.columnsChanged.push({ table: name, column: c, before: a.columns[c], after: b.columns[c] });
         }
@@ -468,7 +468,9 @@ export function render(diff, to, from) {
   const schema = [
     ...diff.tablesAdded.map((t) => `- new table: ${t}`),
     ...diff.tablesRemoved.map((t) => `- table removed: ${t}`),
-    ...diff.columnsAdded.map((c) => `- new column: ${c.table}.${c.column}, filled in ${c.filled} of ${c.rows} rows`),
+    ...diff.columnsAdded.map(
+      (c) => `- new column: ${c.table}.${c.column}${c.rows === undefined ? '' : `, filled in ${c.filled} of ${c.rows} rows`}`,
+    ),
     ...diff.columnsRemoved.map((c) => `- column removed: ${c.table}.${c.column}`),
     ...diff.columnsChanged.map((c) => `- column changed: ${c.table}.${c.column}, ${code(c.before)} → ${code(c.after)}`),
     ...diff.otherChanged.map((o) => `- added, removed or changed: ${o}`),
