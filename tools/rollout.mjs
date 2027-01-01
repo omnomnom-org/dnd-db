@@ -827,7 +827,17 @@ export async function apply(options) {
     );
   }
 
-  if (pending.length) db.migrate(chosen.migrations);
+  if (pending.length) {
+    try {
+      db.migrate(chosen.migrations);
+    } catch (err) {
+      if (!(err instanceof Stop)) throw err;
+      throw new Stop(
+        `${err.message} The load did not start, so no row of the load is written. Migrations that ran before the one that ` +
+          'failed stay. Fix the cause, then start the rollout again.',
+      );
+    }
+  }
   const rows = Object.values(chosen.manifest.rows).reduce((a, b) => a + b, 0);
   if (!Number.isInteger(rows)) throw new Stop(`release ${version}: the manifest has no numbers of rows`);
   db.query(

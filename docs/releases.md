@@ -2,7 +2,7 @@
 
 A release is the data of one state of `main`, as files with a number, on the
 [releases page](https://github.com/omnomnom-org/dnd-db/releases). **A release is not a rollout: no database changes because a release
-exists.** There is no workflow that writes to a database yet.
+exists.** Only the [Rollout](rollout.md) workflow writes one into a database, started and approved by hand.
 
 | File | What it is |
 | --- | --- |
