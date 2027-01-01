@@ -5,12 +5,14 @@
 // Takes a database with the last release and the invented items of test/items.sql, once with the item backfill run by
 // hand and once without. It loads the last release again, applies the new migrations, loads the new release and then
 // the last one once more. After each load the tables of the releases have to be as a load into an empty database leaves
-// them, and every item row as it was. Without a release before, the new one stands in for it.
+// them, and every item row as it was, its links still pointing to the rows of the same name. Without a release before, the
+// new one stands in for it.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { compare, levelOf, load, migrated, readKeys, readRelease, snapshot } from './compare.mjs';
+import { keyExpression } from './release.mjs';
 
 const BACKFILL = 'seed/07-items-backfill.sql';
 
@@ -63,16 +65,37 @@ export function checkUpgrade({ next, previous, touchesItems = false, keys = read
     const owners = [...keys.live, ...keys.unowned, 'Source'].map((table) => {
       const columns = db.prepare(`PRAGMA table_info("${table}")`).all().map((c) => `"${c.name}"`);
       const where = table === 'Source' ? " WHERE sourceAbbrev = 'HB'" : '';
-      return [table, `SELECT ${columns.join(', ')} FROM "${table}"${where} ORDER BY ${columns.join(', ')}`];
+      return [table, `SELECT ${columns.join(', ')} FROM "${table}"${where} ORDER BY ${columns.join(', ')}`, columns];
     });
     const rows = () => owners.map(([table, sql]) => [table, JSON.stringify(db.prepare(sql).all())]);
     const before = rows();
+    // A link is a number, and the number can stay while the row it names becomes another: compare the rows' names too.
+    const links = owners.flatMap(([table, , columns]) =>
+      db
+        .prepare(`PRAGMA foreign_key_list("${table}")`)
+        .all()
+        .filter((fk) => keys.release[fk.table])
+        .map((fk) => {
+          const to = fk.to ?? db.prepare(`PRAGMA table_info("${fk.table}")`).all().find((c) => c.pk).name;
+          const key = keyExpression(db, keys, fk.table);
+          const name = `SELECT ${key} FROM "${fk.table}" WHERE "${fk.table}"."${to}" = "${table}"."${fk.from}"`;
+          return [table, fk.from, `SELECT (${name}) AS name FROM "${table}" ORDER BY ${columns.join(', ')}`];
+        }),
+    );
+    const names = () => links.map(([, , sql]) => JSON.stringify(db.prepare(sql).all()));
+    const namesBefore = names();
 
     const check = (expected, version) => {
       for (const [table, now] of rows()) {
         const then = before.find(([t]) => t === table)[1];
         if (now !== then && !touchesItems) throw new Error(`rows of ${table} changed`);
         if (now !== then) done.push(`${pass}: rows of ${table} changed, as touches-items allows`);
+      }
+      for (const [i, now] of names().entries()) {
+        const [table, column] = links[i];
+        const what = `what rows of ${table} point to by ${column} changed`;
+        if (now !== namesBefore[i] && !touchesItems) throw new Error(what);
+        if (now !== namesBefore[i]) done.push(`${pass}: ${what}, as touches-items allows`);
       }
       const lost = db.prepare('PRAGMA foreign_key_check').all();
       if (lost.length) throw new Error(`${lost.length} links point nowhere, ${JSON.stringify(lost.slice(0, 3))}`);
@@ -110,7 +133,7 @@ export function checkUpgrade({ next, previous, touchesItems = false, keys = read
       load(db, older.sql);
       check(clean.older, versionOf(older));
     });
-    done.push(`${pass}: old, old, new and old each loaded; release tables as from empty, item rows unchanged.`);
+    done.push(`${pass}: old, old, new and old each loaded; release tables as from empty, item rows unchanged, and what they point to.`);
   }
   return done;
 }

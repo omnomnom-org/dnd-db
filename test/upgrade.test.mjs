@@ -103,3 +103,15 @@ test('a new column goes with the release before, a dropped one gives no way back
   assert.equal(makeRelease({ root: column.copy, out: dropped, previous: column.out, commit: 'c0ffee' }).version, 'v2.0.0');
   assert.match(checkUpgrade({ next: dropped, previous: column.out })[1], /no way back/);
 });
+
+test('a release that gives a rarity another name is caught, though no item row changes', () => {
+  // The names and slugs of two rarities change places: every item keeps its number, and now names the other one.
+  const swap = (from, to) => `UPDATE Rarity SET rarityName = '${to}', raritySlug = '${to}' WHERE rarityName = '${from}';`;
+  const next = release(
+    { 'seed/06-monsters.sql': [swap('Common', 'x'), swap('Rare', 'Common'), swap('x', 'Rare')].join('\n') },
+    first,
+  ).out;
+  assert.throws(() => checkUpgrade({ next, previous: first }), /the new release: what rows of \w+ point to by rarityID changed/);
+  const allowed = checkUpgrade({ next, previous: first, touchesItems: true }).join('\n');
+  assert.match(allowed, /point to by rarityID changed, as touches-items allows/);
+});

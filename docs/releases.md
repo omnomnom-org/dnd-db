@@ -70,7 +70,8 @@ npm run compare -- dist/last dist/new
 - `release.sql` is run under a guard (`tools/guard.py`) that refuses everything but writing the rows of release tables.
 - A migration may make, change and drop tables, indexes and views, but no trigger. One that reaches an item table needs the label
   `touches-items`, and a new export of the items by the owner before any rollout.
-- A database with the last release takes the new one and goes back, with a few invented items (`test/items.sql`) that must not change.
+- A database with the last release takes the new one and goes back, with a few invented items (`test/items.sql`) that must not change, and
+  whose links must still point to the rows of the same name: a rarity renamed under an item is caught.
 
 ## Rules for a change
 

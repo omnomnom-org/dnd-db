@@ -115,7 +115,7 @@ function childrenFirst(db, tables) {
 }
 
 // The natural key of a row of `table` as one text, as SQL: parts that are links are looked up in the row they point to.
-function keyExpression(db, keys, table) {
+export function keyExpression(db, keys, table) {
   const part = (t, column) => {
     const fk = foreignKeys(db, t).find((f) => f.from === column);
     const own = `"${t}"."${column}"`;
