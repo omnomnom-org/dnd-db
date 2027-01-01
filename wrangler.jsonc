@@ -1,0 +1,12 @@
+// The database the rows belong to. Nothing here deploys a Worker: the API that serves the
+// database is omnomnom-org/dnd-db-rest.
+{
+  "d1_databases": [
+    {
+      "binding": "PRODUCTION",
+      "database_name": "dnd-db",
+      "database_id": "5b91e506-75c8-42e6-97f0-61317e69ae8a",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
