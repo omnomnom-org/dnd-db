@@ -1,12 +1,12 @@
 // Builds seed SQL for the game-data tables (migrations/0003_game_data_tables.sql) from the
 // 2024 SRD ("5.5e") JSON in 5e-bits/5e-srd-api (packages/5e-database/src/2024/en), plus
-// extra-monsters.json beside this script.
+// extra-monsters.json beside this script. repairs.mjs puts right what the source has wrong.
 //
 //   git clone https://github.com/5e-bits/5e-srd-api <dir>
 //   git -C <dir> checkout <PINNED_COMMIT>
 //   node scripts/srd/build-srd-seed.mjs <dir> [outDir]      (outDir: seed)
 //
-// A checkout at another commit is refused.
+// A checkout at another commit is refused. --any-commit builds from it all the same.
 //
 // Every file is idempotent: parent rows are upserted on their slug or natural key, so
 // their IDs survive a re-run, and child rows are deleted and re-inserted. Foreign keys
@@ -18,15 +18,20 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mergeMonsters } from './merge-monsters.mjs';
+import { repairSpells, speciesTraits } from './repairs.mjs';
 
 const PINNED_COMMIT = '05c109ea1f6b5445960b645ded48ad9c6a8df7b0';
 const DATA_SUBDIR = 'packages/5e-database/src/2024/en';
 const SRD = 'SRD 5.2.1';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const [checkout, outArg] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const anyCommit = args.includes('--any-commit');
+const [checkout, outArg] = args.filter((a) => a !== '--any-commit');
 if (!checkout) {
-  console.error('usage: node scripts/srd/build-srd-seed.mjs <5e-srd-api checkout> [outDir]');
+  console.error(
+    'usage: node scripts/srd/build-srd-seed.mjs <5e-srd-api checkout> [outDir] [--any-commit]',
+  );
   process.exit(1);
 }
 const dataDir = join(checkout, DATA_SUBDIR);
@@ -39,9 +44,13 @@ try {
   // Not a git checkout (e.g. a tarball); the header just says "unknown".
 }
 if (commit !== PINNED_COMMIT) {
-  // The generator, the extra monsters and the row counts were checked against that one commit.
-  console.error(`error: data is at ${commit}, the script was checked against ${PINNED_COMMIT}`);
-  process.exit(1);
+  // The hand fixes of repairs.mjs were read against that one commit.
+  const found = `data is at ${commit}, the script was checked against ${PINNED_COMMIT}`;
+  if (!anyCommit) {
+    console.error(`error: ${found}; --any-commit goes on`);
+    process.exit(1);
+  }
+  console.warn(`warning: ${found}`);
 }
 
 // Every record must be a 2024 (SRD 5.2.x, "5.5e") record; the same repo also ships
@@ -157,7 +166,7 @@ const classes = load('Classes');
 const levels = load('Levels');
 const features = load('Features');
 const subclasses = load('Subclasses');
-const spells = load('Spells');
+const spells = repairSpells(load('Spells'));
 const feats = load('Feats');
 const species = load('Species');
 const subspecies = load('Subspecies');
@@ -827,7 +836,8 @@ const PROFICIENCY_REMOVALS = { rogue: ['longswords'] };
   );
   for (const s of spells) {
     const material = s.material ?? null;
-    const cost = material ? /worth\s+(?:at least\s+)?([\d,]+)\+?\s*GP/i.exec(material) : null;
+    // The first price the material names: 'worth 1,500+ GP', 'one 150+ GP black onyx stone'.
+    const cost = material ? /(\d[\d,]*)\+?\s*GP/i.exec(material) : null;
     L.push(
       upsert(
         'Spell',
@@ -940,16 +950,15 @@ const PROFICIENCY_REMOVALS = { rogue: ['longswords'] };
 
   // Traits that belong to a subspecies are folded into its SpeciesOption row.
   const traitByIndex = new Map(traits.map((t) => [t.index, t]));
-  for (const t of traits.filter((t) => !t.subspecies)) {
-    t.species.forEach((sp) =>
-      L.push(
-        insert('SpeciesTrait', {
-          speciesID: speciesRef(sp.index),
-          speciesTraitName: t.name,
-          speciesTraitDescription: text(t.description),
-          sortOrder: traits.indexOf(t) + 1,
-        }),
-      ),
+  for (const t of speciesTraits({ species, subspecies, traits })) {
+    L.push(
+      insert('SpeciesTrait', {
+        speciesID: speciesRef(t.species),
+        speciesTraitName: t.name,
+        speciesTraitMinLevel: t.minLevel,
+        speciesTraitDescription: t.description,
+        sortOrder: t.sortOrder,
+      }),
     );
   }
   for (const o of subspecies) {
