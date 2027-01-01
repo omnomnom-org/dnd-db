@@ -170,7 +170,7 @@ export function loadSql(root, keys = readKeys()) {
       throw new Error(`${table}: ${all - rows[table]} rows of another source than ${SRD}`);
     }
   }
-  for (const table of [...keys.live, ...keys.unowned]) {
+  for (const table of [...keys.live, ...keys.unowned, ...keys.marker]) {
     if (db.prepare(`SELECT COUNT(*) AS n FROM "${table}"`).get().n) {
       throw new Error(`${table}: the seeds put rows into a table a release does not own`);
     }
