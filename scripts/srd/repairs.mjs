@@ -16,7 +16,7 @@ const asText = (value) => (Array.isArray(value) ? value.join('\n') : (value ?? '
 // What a higher spell slot or character level adds has a field of its own.
 function splitUpgrade(spell) {
   const whole = asText(spell.description);
-  const heading = /Using a Higher-Level Spell Slot\.\s*/.exec(whole);
+  const heading = /(?:Using a Higher-Level Spell Slot|Cantrip Upgrade)\.\s*/.exec(whole);
   if (!heading) return spell;
   if (spell.higher_level?.length) {
     throw new Error(`${spell.index}: upgrade text in the description and in higher_level`);

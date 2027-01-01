@@ -37,3 +37,9 @@ test('stops at upgrade text in both fields', () => {
   const both = { description: 'Using a Higher-Level Spell Slot. More.', higher_level: 'More.' };
   assert.throws(() => repairSpells([spell(both)]), /in the description and in higher_level/);
 });
+
+test('moves the cantrip upgrade the same way', () => {
+  const description = 'It burns. Cantrip Upgrade. The damage increases.';
+  const [fixed] = repairSpells([spell({ description })]);
+  assert.equal(fixed.higher_level, 'The damage increases.');
+});

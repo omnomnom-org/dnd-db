@@ -124,8 +124,8 @@ const SPELL_RULES = [
     (s) => /:|Component|Duration|Concentration|Casting/.test(s.spellRange),
   ],
   [
-    'has its higher-slot text in the description',
-    (s) => /Using a Higher-Level Spell Slot\./.test(s.spellDescription),
+    'has its upgrade text in the description',
+    (s) => /(?:Using a Higher-Level Spell Slot|Cantrip Upgrade)\./.test(s.spellDescription),
   ],
 ];
 for (const spell of db.prepare('SELECT * FROM Spell ORDER BY spellSlug').all()) {
