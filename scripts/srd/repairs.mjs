@@ -21,8 +21,25 @@ const description = (spell, reason, faulty, ...lines) => ({
   reason,
 });
 
-// A spell entry replaces what `faulty` matches in that field. A trait entry adds a species trait
-// the source has only once per Draconic Ancestor; `like` names one of those, for its place.
+const typo = (spell, faulty, text) => ({
+  spell,
+  field: 'description',
+  faulty,
+  text,
+  reason: 'a joined or split word, or a typo',
+});
+
+const traitTypo = (traitIndex, faulty, text) => ({
+  traitIndex,
+  field: 'description',
+  faulty,
+  text,
+  reason: 'a joined or split word, or a typo',
+});
+
+// A spell or traitIndex entry replaces what `faulty` matches in that field. A species entry adds
+// a species trait the source has only once per Draconic Ancestor; `like` names one of those, for
+// its place.
 const HAND_FIXES = [
   material('arcane-lock', /^\(/, ''),
   material('arcane-sword', /^\(/, ''),
@@ -171,6 +188,24 @@ const HAND_FIXES = [
     'Garment or other possession | -4',
     'Body part, lock of hair, or bit of nail | -10',
   ),
+  typo('animate-dead', /"Monsters\." for the stat blocks/, '"Monsters" for the stat blocks'),
+  typo('control-water', /enters the whirl- pool/, 'enters the whirlpool'),
+  typo(
+    'disguise-self',
+    /yourself-including your clothing, armor, weapons, and other belongings on your personlook/,
+    'yourself—including your clothing, armor, weapons, and other belongings on your person—look',
+  ),
+  typo('find-steed', /type-Celestial, Fey, or Fiendwhich/, 'type—Celestial, Fey, or Fiend—which'),
+  typo('flame-strike', /40-foothigh/, '40-foot-high'),
+  typo(
+    'raise-dead',
+    /its survivalits head, for instance-the spell/,
+    'its survival—its head, for instance—the spell',
+  ),
+  typo('reincarnate', /re- calls/, 'recalls'),
+  traitTypo('fiendish-legacy', /your spell-casting ability/, 'your spellcasting ability'),
+  traitTypo('giant-ancestry', /benefits-a supernatural/, 'benefits—a supernatural'),
+  traitTypo('giant-ancestry', /\n- Storm's Thunder/, "\nStorm's Thunder"),
   {
     species: 'dragonborn',
     trait: 'Breath Weapon',
@@ -205,14 +240,23 @@ const noLongerNeeded = (what, reason) =>
     `The source no longer needs the hand fix for ${what} (${reason}); remove it from HAND_FIXES`,
   );
 
-function applyHandFixes(spell, fixes) {
+// `key` is the property of a fix that names its record: 'spell' or 'traitIndex'.
+function applyHandFixes(record, fixes, key) {
   return fixes
-    .filter((f) => f.spell === spell.index)
+    .filter((f) => f[key] === record.index)
     .reduce((fixed, f) => {
       const value = asText(fixed[f.field]);
-      if (!f.faulty.test(value)) throw noLongerNeeded(`${f.spell} ${f.field}`, f.reason);
+      if (!f.faulty.test(value)) throw noLongerNeeded(`${f[key]} ${f.field}`, f.reason);
       return { ...fixed, [f.field]: value.replace(f.faulty, () => f.text) };
-    }, spell);
+    }, record);
+}
+
+// Applies the fixes of one key to their records, and stops at one whose record is gone.
+function fixRecords(source, fixes, key) {
+  const known = new Set(source.map((r) => r.index));
+  const lost = fixes.find((f) => f[key] && !known.has(f[key]));
+  if (lost) throw noLongerNeeded(`${lost[key]} ${lost.field}`, lost.reason);
+  return source.map((r) => applyHandFixes(r, fixes, key));
 }
 
 // The SRD prints 'Concentration, up to 1 minute'; the source says that with two fields.
@@ -239,10 +283,7 @@ function splitUpgrade(spell) {
 }
 
 export function repairSpells(source, fixes = HAND_FIXES) {
-  const known = new Set(source.map((s) => s.index));
-  const lost = fixes.find((f) => f.spell && !known.has(f.spell));
-  if (lost) throw noLongerNeeded(`${lost.spell} ${lost.field}`, lost.reason);
-  return source.map((s) => splitUpgrade(splitDuration(splitRange(applyHandFixes(s, fixes)))));
+  return fixRecords(source, fixes, 'spell').map((s) => splitUpgrade(splitDuration(splitRange(s))));
 }
 
 // 'When you reach character level 5, ...' and 'Starting at character level 5, ...'
@@ -251,7 +292,9 @@ const minLevel = (text) =>
 
 // The rows of SpeciesTrait. A species has the traits it lists, and those naming it that no
 // subspecies lists: those of a subspecies are part of its SpeciesOption row.
-export function speciesTraits({ species, subspecies, traits }, fixes = HAND_FIXES) {
+export function speciesTraits(source, fixes = HAND_FIXES) {
+  const { species, subspecies } = source;
+  const traits = fixRecords(source.traits, fixes, 'traitIndex');
   const listed = new Map(species.map((s) => [s.index, new Set(s.traits.map((t) => t.index))]));
   const ofOptions = new Set(subspecies.flatMap((o) => o.traits.map((t) => t.index)));
   const has = (slug, trait) => listed.get(slug).has(trait) || !ofOptions.has(trait);

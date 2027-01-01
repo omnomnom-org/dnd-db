@@ -233,6 +233,7 @@ const SPELL_RULES = [
   ],
   ['has a gap in a numbered table', (s) => hasGap(firstColumn(s.spellDescription))],
   ['has a description that breaks off', breaksOff],
+  ['has a word split in two', (s) => /[a-z]- [a-z]/.test(s.spellDescription)],
   [
     'has its upgrade text in the description',
     (s) => /(?:Using a Higher-Level Spell Slot|Cantrip Upgrade)\./.test(s.spellDescription),
@@ -279,6 +280,7 @@ for (const t of traitsWithLevel.all()) {
   if (stated && t.level !== Number(stated[1])) {
     failures.push(`${t.name} comes at level ${stated[1]}, speciesTraitMinLevel is ${t.level}`);
   }
+  if (/[a-z]- [a-z]|^- /m.test(t.text)) failures.push(`${t.name} has a split word or a stray dash`);
 }
 
 for (const t of tables.filter((t) => first[t].length)) {

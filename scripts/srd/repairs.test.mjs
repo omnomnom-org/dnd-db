@@ -100,6 +100,25 @@ test('stops at a hand-made trait the source now has', () => {
   assert.throws(() => speciesTraits(source, [there]), /no longer needs .* orc Darkvision/);
 });
 
+const traitHand = {
+  traitIndex: 'sight',
+  field: 'description',
+  faulty: /Text/,
+  text: 'Words',
+  reason: 'x',
+};
+
+test('applies a hand fix to the text of a species trait', () => {
+  assert.equal(speciesTraits(source, [traitHand])[0].description, 'Words.');
+});
+
+test('stops at a trait text fix the source no longer needs', () => {
+  const done = { ...traitHand, faulty: /Missing/ };
+  assert.throws(() => speciesTraits(source, [done]), /no longer needs .* sight description/);
+  const gone = { ...traitHand, traitIndex: 'wings' };
+  assert.throws(() => speciesTraits(source, [gone]), /no longer needs .* wings description/);
+});
+
 test('reads the level a trait comes at from its first words', () => {
   const late = { ...added, text: 'When you reach character level 5, you can fly.' };
   assert.equal(speciesTraits(source, [late]).at(-1).minLevel, 5);

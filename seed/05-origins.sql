@@ -145,7 +145,7 @@ INSERT INTO SpeciesTrait (speciesID, speciesTraitName, speciesTraitMinLevel, spe
 INSERT INTO SpeciesTrait (speciesID, speciesTraitName, speciesTraitMinLevel, speciesTraitDescription, sortOrder) VALUES ((SELECT speciesID FROM Species WHERE speciesSlug = 'tiefling'), 'Fiendish Legacy', 1, 'You are the recipient of a legacy that grants you supernatural abilities. Choose a legacy from the Fiendish Legacies table. You gain the level 1 benefit of the chosen legacy.
 When you reach character levels 3 and 5, you learn a higher-level spell, as shown on the table.
 You always have that spell prepared. You can cast it once without a spell slot, and you regain the ability to cast it in that way when you finish a Long Rest. You can also cast the spell using any spell slots you have of the appropriate level.
-Intelligence, Wisdom, or Charisma is your spell-casting ability for the spells you cast with this trait (choose the ability when you select the legacy).
+Intelligence, Wisdom, or Charisma is your spellcasting ability for the spells you cast with this trait (choose the ability when you select the legacy).
 Fiendish Legacies
 Abyssal.
 Level 1. You have Resistance to Poison damage. You also know the Poison Spray cantrip.
@@ -159,13 +159,13 @@ Infernal.
 Level 1. You have Resistance to Fire damage. You also know the Fire Bolt cantrip.
 Level 3. Hellish Rebuke
 Level 5. Darkness', 21);
-INSERT INTO SpeciesTrait (speciesID, speciesTraitName, speciesTraitMinLevel, speciesTraitDescription, sortOrder) VALUES ((SELECT speciesID FROM Species WHERE speciesSlug = 'goliath'), 'Giant Ancestry', 1, 'You are descended from Giants. Choose one of the following benefits-a supernatural boon from your ancestry; you can use the chosen benefit a number of times equal to your Proficiency Bonus, and you regain all expended uses when you finish a Long Rest:
+INSERT INTO SpeciesTrait (speciesID, speciesTraitName, speciesTraitMinLevel, speciesTraitDescription, sortOrder) VALUES ((SELECT speciesID FROM Species WHERE speciesSlug = 'goliath'), 'Giant Ancestry', 1, 'You are descended from Giants. Choose one of the following benefits—a supernatural boon from your ancestry; you can use the chosen benefit a number of times equal to your Proficiency Bonus, and you regain all expended uses when you finish a Long Rest:
 Cloud''s Jaunt (Cloud Giant). As a Bonus Action, you magically teleport up to 30 feet to an unoccupied space you can see.
 Fire''s Burn (Fire Giant). When you hit a target with an attack roll and deal damage to it, you can also deal 1d10 Fire damage to that target.
 Frost''s Chill (Frost Giant). When you hit a target with an attack roll and deal damage to it, you can also deal 1d6 Cold damage to that target and reduce its Speed by 10 feet until the start of your next turn.
 Hill''s Tumble (Hill Giant). When you hit a Large or smaller creature with an attack roll and deal damage to it, you can give that target the Prone condition.
 Stone''s Endurance (Stone Giant). When you take damage, you can take a Reaction to roll 1d12. Add your Constitution modifier to the number rolled and reduce the damage by that total.
-- Storm''s Thunder (Storm Giant). When you take damage from a creature within 60 feet of you, you can take a Reaction to deal 1d8 Thunder damage to that creature.', 22);
+Storm''s Thunder (Storm Giant). When you take damage from a creature within 60 feet of you, you can take a Reaction to deal 1d8 Thunder damage to that creature.', 22);
 INSERT INTO SpeciesTrait (speciesID, speciesTraitName, speciesTraitMinLevel, speciesTraitDescription, sortOrder) VALUES ((SELECT speciesID FROM Species WHERE speciesSlug = 'gnome'), 'Gnomish Cunning', 1, 'You have Advantage on Intelligence, Wisdom, and Charisma saving throws.', 29);
 INSERT INTO SpeciesTrait (speciesID, speciesTraitName, speciesTraitMinLevel, speciesTraitDescription, sortOrder) VALUES ((SELECT speciesID FROM Species WHERE speciesSlug = 'gnome'), 'Gnomish Lineage', 1, 'You are part of a lineage that grants you supernatural abilities. Choose one of the following options; whichever one you choose, Intelligence, Wisdom, or Charisma is your spellcasting ability for the spells you cast with this trait (choose the ability when you select the lineage):
 Forest Gnome. You know the Minor Illusion cantrip. You also always have the Speak with Animals spell prepared. You can cast it without a spell slot a number of times equal to your Proficiency Bonus, and you regain all expended uses when you finish a Long Rest. You can also use any spell slots you have to cast the spell.
