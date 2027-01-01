@@ -209,9 +209,9 @@ const OPEN_ENDS = new Set([
   'guards-and-wards', // a bulleted list
   'telekinesis', // cut in the source, and the SRD text at hand is cut at the same place
 ]);
-const breaksOff = (s) => {
+const endsOpen = (s) => {
   const last = s.spellDescription.trimEnd().split('\n').at(-1);
-  return !last.endsWith('.') && !last.includes(' | ') && !OPEN_ENDS.has(s.spellSlug);
+  return !last.endsWith('.') && !last.includes(' | ');
 };
 
 // The only spells that last 'up to' a time without Concentration.
@@ -295,7 +295,11 @@ const SPELL_RULES = [
   ],
   ['has a table row with a cell lost', (s) => unevenRows(s.spellDescription)],
   ['has a gap in a numbered table', (s) => hasGap(firstColumn(s.spellDescription))],
-  ['has a description that breaks off', breaksOff],
+  ['has a description that breaks off', (s) => endsOpen(s) && !OPEN_ENDS.has(s.spellSlug)],
+  [
+    'ends in a full stop now, so take it out of OPEN_ENDS',
+    (s) => !endsOpen(s) && OPEN_ENDS.has(s.spellSlug),
+  ],
   [
     'has a stat block with its higher-level text',
     (s) => /MOD SAVE|\bAC \d/.test(s.spellHigherLevel),

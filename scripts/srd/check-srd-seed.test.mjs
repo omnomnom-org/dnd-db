@@ -60,6 +60,11 @@ const BREAKS = [
     'control-water differs from its hand fix',
   ],
   [
+    'an exception that is no longer needed',
+    spell('telekinesis', "spellDescription = spellDescription || ' stays.'"),
+    'telekinesis ends in a full stop now',
+  ],
+  [
     'higher-slot text without its heading',
     spell(
       'aid',
