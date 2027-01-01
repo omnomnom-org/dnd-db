@@ -68,10 +68,18 @@ const columnsOf = (db, table) => db.prepare(`PRAGMA table_info("${table}")`).all
 const ofSrd = (db, table) =>
   columnsOf(db, table).some((c) => c.name === 'sourceID') ? `sourceID = ${SRD_ID}` : '';
 
-// The tables a load empties (of the SRD's rows) before it fills them: those the seeds delete from, and those that go with
+// A DELETE that takes every row of the SRD from a table: without a condition, by its source, or by the source of the rows
+// they hang on. One that only takes some rows does not count, so that the retire step still looks at its table.
+const OF_SRD = String.raw`sourceID\s*=\s*\(SELECT sourceID FROM Source WHERE sourceAbbrev = '${SRD.replaceAll('.', '\\.')}'\)`;
+const EMPTIES = new RegExp(
+  String.raw`^DELETE\s+FROM\s+"?(\w+)"?(?:\s+WHERE\s+(?:${OF_SRD}|\w+\s+IN\s+\(SELECT\s+\w+\s+FROM\s+\w+\s+WHERE\s+${OF_SRD}\)))?\s*;$`,
+  'i',
+);
+
+// The tables a load empties (of the SRD's rows) before it fills them: those the seeds empty, and those that go with
 // them because every row hangs on one of theirs. Whatever a release no longer has in them is gone without the retire step.
 function cleared(db, keys, sql) {
-  const found = new Set(statements(sql).flatMap((s) => /^DELETE\s+FROM\s+"?(\w+)/i.exec(s)?.[1] ?? []));
+  const found = new Set(statements(sql).flatMap((s) => EMPTIES.exec(s)?.[1] ?? []));
   for (let more = true; more; ) {
     more = false;
     for (const table of Object.keys(keys.release)) {

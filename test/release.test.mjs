@@ -219,6 +219,16 @@ test('what changed since the release before names the next one', () => {
   assert.equal(release(copy, first).version, 'v1.1.0');
 });
 
+test('a seed that deletes some rows of a table does not take that table out of the retire step', () => {
+  const retired = (dir) => /^DELETE FROM "Poison" WHERE .*NOT IN/m.test(read(dir, 'release.sql').toString());
+  assert.ok(retired(first));
+  const copy = copyRepo();
+  appendFileSync(join(copy, 'seed/06-monsters.sql'), "\nDELETE FROM Poison WHERE poisonName = 'Torpor';\n");
+  const next = release(copy, first);
+  assert.equal(next.version, 'v1.1.0');
+  assert.ok(retired(next.out));
+});
+
 test('a change that is in no row still makes a release', () => {
   const copy = copyRepo();
   appendFileSync(join(copy, 'seed/01-reference.sql'), '\n-- a note\n');
