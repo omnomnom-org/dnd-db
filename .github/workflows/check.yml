@@ -1,10 +1,11 @@
 # What every change has to pass. No secrets: pull requests from forks run this too.
 name: Check
 on:
-  push:
-    branches:
-      - main
   pull_request:
+    # The labels `breaking` and `touches-items` change what is checked
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  # On main, release.yml calls this before it makes a release
+  workflow_call:
 
 permissions:
   contents: read
@@ -59,3 +60,48 @@ jobs:
 
       - name: Test
         run: npm test
+
+      - name: Make the files of a release
+        run: node --no-warnings tools/release.mjs --out dist/new
+
+      # Fails when a release exists and cannot be had: only "there has never been one" goes on without it
+      - name: Get the last release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node --no-warnings tools/github.mjs last dist/last
+
+      - name: Guard (what the migrations and the release may do)
+        env:
+          # On main the label was asked for on the pull request, and release.yml asks again
+          TOUCHES_ITEMS: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'touches-items') }}
+        run: |
+          args=()
+          if [ -d dist/last ]; then args+=(--previous dist/last); fi
+          if [ "$TOUCHES_ITEMS" = true ]; then args+=(--touches-items); fi
+          python3 -I tools/guard.py "${args[@]}" dist/new/release.sql
+
+      - name: Check an empty database with the release (foreign keys, integrity, rows per table)
+        run: npm run db:check -- --release dist/new/release.sql
+
+      - name: From the last release and back, over invented items
+        env:
+          BREAKING: ${{ contains(github.event.pull_request.labels.*.name, 'breaking') }}
+          TOUCHES_ITEMS: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'touches-items') }}
+        run: |
+          next=dist/new
+          args=()
+          if [ -d dist/last ]; then
+            next=dist/next
+            release=(--previous dist/last --out "$next")
+            if [ "$BREAKING" = true ]; then release+=(--breaking); fi
+            node --no-warnings tools/release.mjs "${release[@]}"
+            if [ ! -f "$next/manifest.json" ]; then
+              echo "Nothing a release holds is changed." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            args+=(--previous dist/last)
+          fi
+          if [ "$TOUCHES_ITEMS" = true ]; then args+=(--touches-items); fi
+          node --no-warnings tools/check-upgrade.mjs "$next" "${args[@]}"
+          cat "$next/changes.md" >> "$GITHUB_STEP_SUMMARY"
