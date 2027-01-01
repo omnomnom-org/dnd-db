@@ -1,0 +1,11 @@
+{
+  "name": "dnd-db",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "srd:seed": "node scripts/srd/build-srd-seed.mjs",
+    "srd:check": "node --no-warnings scripts/srd/check-srd-seed.mjs",
+    "db:check": "node --no-warnings tools/check-database.mjs",
+    "test": "node --no-warnings --test test/*.test.mjs"
+  }
+}
