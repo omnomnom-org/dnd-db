@@ -946,6 +946,7 @@ const PROFICIENCY_REMOVALS = { rogue: ['longswords'] };
       insert('SpeciesTrait', {
         speciesID: speciesRef(t.species),
         speciesTraitName: t.name,
+        speciesTraitMinLevel: t.minLevel,
         speciesTraitDescription: t.description,
         sortOrder: t.sortOrder,
       }),

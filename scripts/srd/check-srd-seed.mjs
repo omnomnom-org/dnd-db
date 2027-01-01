@@ -265,6 +265,16 @@ for (const [species, expected] of Object.entries(SPECIES_TRAITS)) {
   }
 }
 
+const traitsWithLevel = db.prepare(
+  'SELECT speciesTraitName AS name, speciesTraitMinLevel AS level, speciesTraitDescription AS text FROM SpeciesTrait',
+);
+for (const t of traitsWithLevel.all()) {
+  const stated = /^(?:When you reach|Starting at) character level (\d+)/.exec(t.text);
+  if (stated && t.level !== Number(stated[1])) {
+    failures.push(`${t.name} comes at level ${stated[1]}, speciesTraitMinLevel is ${t.level}`);
+  }
+}
+
 for (const t of tables.filter((t) => first[t].length)) {
   console.log(`${t.padEnd(24)} ${first[t].length}`);
 }

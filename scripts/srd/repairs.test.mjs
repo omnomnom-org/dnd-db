@@ -90,6 +90,7 @@ test('adds the traits typed in by hand', () => {
     species: 'orc',
     name: 'Breath Weapon',
     description: 'Text.',
+    minLevel: 1,
     sortOrder: 2,
   });
 });
@@ -97,4 +98,9 @@ test('adds the traits typed in by hand', () => {
 test('stops at a hand-made trait the source now has', () => {
   const there = { ...added, trait: 'Darkvision' };
   assert.throws(() => speciesTraits(source, [there]), /no longer needs .* orc Darkvision/);
+});
+
+test('reads the level a trait comes at from its first words', () => {
+  const late = { ...added, text: 'When you reach character level 5, you can fly.' };
+  assert.equal(speciesTraits(source, [late]).at(-1).minLevel, 5);
 });

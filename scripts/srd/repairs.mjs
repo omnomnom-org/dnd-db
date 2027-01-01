@@ -245,6 +245,10 @@ export function repairSpells(source, fixes = HAND_FIXES) {
   return source.map((s) => splitUpgrade(splitDuration(splitRange(applyHandFixes(s, fixes)))));
 }
 
+// 'When you reach character level 5, ...' and 'Starting at character level 5, ...'
+const minLevel = (text) =>
+  Number(/^(?:When you reach|Starting at) character level (\d+)/.exec(text)?.[1] ?? 1);
+
 // The rows of SpeciesTrait. A species has the traits it lists, and those naming it that no
 // subspecies lists: those of a subspecies are part of its SpeciesOption row.
 export function speciesTraits({ species, subspecies, traits }, fixes = HAND_FIXES) {
@@ -258,6 +262,7 @@ export function speciesTraits({ species, subspecies, traits }, fixes = HAND_FIXE
         species: s.index,
         name: t.name,
         description: asText(t.description),
+        minLevel: minLevel(asText(t.description)),
         sortOrder: i + 1,
       })),
   );
@@ -267,7 +272,13 @@ export function speciesTraits({ species, subspecies, traits }, fixes = HAND_FIXE
       const like = traits.findIndex((t) => t.index === f.like);
       const there = rows.some((r) => r.species === f.species && r.name === f.trait);
       if (like < 0 || there) throw noLongerNeeded(`${f.species} ${f.trait}`, f.reason);
-      return { species: f.species, name: f.trait, description: f.text, sortOrder: like + 1 };
+      return {
+        species: f.species,
+        name: f.trait,
+        description: f.text,
+        minLevel: minLevel(f.text),
+        sortOrder: like + 1,
+      };
     });
   return [...rows, ...added];
 }
