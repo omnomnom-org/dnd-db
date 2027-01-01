@@ -16,21 +16,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  check:
-    name: Check
-    # zizmor wants the newer `$/…` form, which the pinned actionlint does not know yet
-    uses: ./.github/workflows/check.yml # zizmor: ignore[self-repository]
-
-  release:
-    name: Release
-    needs: check
+  # What was asked for on the pull requests merged since the last release. The checks and the release both go by it, and
+  # without a label there is no permission.
+  labels:
+    name: Labels
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
-      contents: write # the tag and the release
+      contents: read
       pull-requests: read # the labels of what was merged since the last release
     env:
       GH_REPO: ${{ github.repository }}
+    outputs:
+      older: ${{ steps.since.outputs.older }}
+      breaking: ${{ steps.since.outputs.breaking }}
+      touches_items: ${{ steps.since.outputs.touches_items }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,11 +53,44 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node --no-warnings tools/github.mjs since dist/last "$GITHUB_SHA"
 
+  check:
+    name: Check
+    needs: labels
+    with:
+      breaking: ${{ needs.labels.outputs.breaking == 'true' }}
+      touches_items: ${{ needs.labels.outputs.touches_items == 'true' }}
+    # zizmor wants the newer `$/…` form, which the pinned actionlint does not know yet
+    uses: ./.github/workflows/check.yml # zizmor: ignore[self-repository]
+
+  release:
+    name: Release
+    needs: [labels, check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the tag and the release
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Get the last release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node --no-warnings tools/github.mjs last dist/last
+
       # Writes no files when nothing changed, and the steps after it are left out
       - name: Make the files of the release
-        if: steps.since.outputs.older != 'true'
+        if: needs.labels.outputs.older != 'true'
         env:
-          BREAKING: ${{ steps.since.outputs.breaking }}
+          BREAKING: ${{ needs.labels.outputs.breaking }}
         run: |
           args=(--out dist/new --commit "$GITHUB_SHA")
           if [ -d dist/last ]; then args+=(--previous dist/last); fi
@@ -67,7 +100,7 @@ jobs:
       - name: Say why there is no release
         if: hashFiles('dist/new/manifest.json') == ''
         env:
-          OLDER: ${{ steps.since.outputs.older }}
+          OLDER: ${{ needs.labels.outputs.older }}
         run: |
           if [ "$OLDER" = true ]; then why="A newer commit is released already."
           else why="Nothing a release holds is changed."; fi
@@ -76,7 +109,7 @@ jobs:
       - name: Guard (what the migrations and the release may do)
         if: hashFiles('dist/new/manifest.json') != ''
         env:
-          TOUCHES_ITEMS: ${{ steps.since.outputs.touches_items }}
+          TOUCHES_ITEMS: ${{ needs.labels.outputs.touches_items }}
         run: |
           args=()
           if [ -d dist/last ]; then args+=(--previous dist/last); fi

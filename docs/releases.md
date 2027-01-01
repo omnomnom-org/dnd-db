@@ -74,6 +74,9 @@ npm run compare -- dist/last dist/new
 - A database with the last release takes the new one and goes back, with a few invented items (`test/items.sql`) that must not change, and
   whose links must still point to the rows of the same name: a rarity renamed under an item is caught.
 
+On `main` the same checks and the release go by the labels of the pull requests merged since the last release. Without a
+label there is no permission, and a commit pushed without a pull request has none.
+
 ## Rules for a change
 
 - A migration that a release has is never edited, renamed or removed; a change is a new file with the next number.
